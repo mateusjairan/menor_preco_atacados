@@ -44,8 +44,8 @@ class VipCommerceAdapter(Adapter):
         if not term:
             return []
 
-        organization_id, host = self._resolve_context()
-        self._login(organization_id, host)
+        organization_id, server = self._resolve_context()
+        self._login(organization_id, server)
 
         pages = max(1, max_pages or config.MAX_PAGES)
         products: list[Product] = []
@@ -108,17 +108,22 @@ class VipCommerceAdapter(Adapter):
         if organization_id is None:
             raise AdapterError("organização não encontrada para o domínio")
 
+        # Algumas lojas (ex.: Nordestão) só aceitam login no domínio servidor,
+        # que difere do domínio da vitrine retornado por `base_url`.
+        server = str(organization.get("enderecoServidor") or "").strip()
+        server = (server or host).removeprefix("www.")
+
         self._organization_id = organization_id
-        self._host = host
+        self._host = server
         self.client.headers.update(
             {
                 "OrganizationId": str(organization_id),
-                "DomainKey": host,
+                "DomainKey": server,
             }
         )
-        return organization_id, host
+        return organization_id, server
 
-    def _login(self, organization_id: int, host: str) -> None:
+    def _login(self, organization_id: int, server: str) -> None:
         if self._logged:
             return
         key = config.VIPCOMMERCE_LOJA_KEY
@@ -129,7 +134,7 @@ class VipCommerceAdapter(Adapter):
 
         payload = self.client.post_json(
             f"{BASE_URL}/org/{organization_id}/auth/loja/login",
-            {"domain": host, "username": "loja", "key": key},
+            {"domain": server, "username": "loja", "key": key},
         )
         if not isinstance(payload, dict):
             raise AdapterError("resposta inesperada")

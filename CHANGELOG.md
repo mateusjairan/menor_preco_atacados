@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.4.0 — 2026-11-20
+
+- Adiciona Pinheiro (Bom Vizinho/CE) e Nordestão (RN/PB) como fontes regionais
+  VipCommerce, elevando a busca a nove redes.
+- Corrige o login VipCommerce para usar `organizacao.enderecoServidor`; o
+  Nordestão autentica em `nordestaomaisvoce.com.br`, não no domínio da vitrine.
+- Agrupa o seletor de redes em "Atacado" e "Regionais".
+- Atualiza a interface para tema roxo moderno, com CSS mínimo e escopado apenas
+  no cabeçalho, formulário e cartões de indicadores.
+- Atualiza testes, README e documentação das APIs.
+
 ## v1.3.0 — 2026-11-09
 
 - Exibe todas as redes implementadas no formulário: cinco redes de atacado, Grupo Mateus

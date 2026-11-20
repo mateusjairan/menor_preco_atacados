@@ -39,6 +39,9 @@ def test_app_starts_without_exception(monkeypatch):
     assert at.title[0].value == "Radar de Preço NE"
     assert any("Buscar" in button.label for button in at.button)
     labels = [checkbox.label for checkbox in at.checkbox]
+    assert len(labels) == 9
+    assert "Pinheiro (Bom Vizinho)" in labels
+    assert "Nordestão" in labels
     assert "Grupo Mateus" in labels
     assert "Villefort" in labels
 
@@ -56,4 +59,4 @@ def test_app_search_renders_results(monkeypatch):
     table = at.dataframe[0].value
     assert "Preço/un" not in table.columns
     assert "Preço" in table.columns
-    assert any("Leitura do mercado" in str(element.value) for element in at.markdown)
+    assert any("Leitura do mercado" in str(element.value) for element in at.subheader)

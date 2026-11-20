@@ -8,7 +8,8 @@ embalagem** — inclusive quando ela é um multipack.
 
 ## O que o painel entrega
 
-- Busca em cinco redes de atacado + Grupo Mateus e Villefort (Tier B experimental).
+- Busca em cinco redes de atacado e quatro fontes regionais (Grupo Mateus,
+  Villefort, Pinheiro e Nordestão).
 - Ranking justo pelo conteúdo da embalagem, não pelo preço de etiqueta.
 - Normalização de multipacks: `6x350ml`, `pack c/ 6`, `leve 12 pague 11`,
   `2x2L` e kits do tipo `2L + 2L`.
@@ -23,13 +24,14 @@ embalagem** — inclusive quando ela é um multipack.
 | Tier | Redes | Situação |
 |---|---|---|
 | A — Redes de atacado | GBarbosa, Mercantil Atacado, Hiperideal, Atacadão, Atacadão Treichel | Homologado |
-| B — API reversa | Grupo Mateus; Villefort (VipCommerce); Pinheiro, Nordestão e Diniz em pesquisa | Experimental, habilitado por padrão |
+| B — API reversa | Grupo Mateus; Villefort, Pinheiro e Nordestão (VipCommerce); Diniz em pesquisa | Experimental, habilitado por padrão |
 | C — fora do escopo | Assaí (sem catálogo público), Extra, Carrefour, GPA, Novo Atacarejo, Recibom | Não suportado na v1 |
 
-Validação ao vivo em 09/11/2026: cinco redes de atacado, 214 itens para
+Validação ao vivo em 20/11/2026: cinco redes de atacado, 214 itens para
 `leite integral 1l`, cerca de 3,1 s em cache frio. Grupo Mateus validado na
 loja Cohama (São Luís/MA) com 22 itens para `coca cola`. Villefort (VipCommerce)
-validado com 20 itens para `leite`.
+validado com 20 itens para `leite`. Pinheiro e Nordestão validados com 20 itens
+por página para `leite`, `arroz` e `coca cola`.
 
 ## Como rodar
 
@@ -56,7 +58,7 @@ O caminho mais simples é o **Streamlit Community Cloud**:
 2. Selecione `app.py` como arquivo principal.
 3. Mantenha `requirements.txt` na raiz.
 4. Configure as variáveis de ambiente no painel.
-5. Teste as cinco redes de atacado: o egress compartilhado do Streamlit Cloud pode ser
+5. Teste as nove redes: o egress compartilhado do Streamlit Cloud pode ser
    bloqueado por alguma fonte. Se isso acontecer, remova a rede ou use um
    container próprio com egress estável. As fontes experimentais podem ser
    desligadas com `ENABLE_REVERSE_API=false`.
@@ -80,7 +82,7 @@ Copie `.env.example` para `.env` ou defina as variáveis no ambiente:
 
 | Variável | Padrão | Função |
 |---|---|---|
-| `ENABLE_REVERSE_API` | `true` | Liga adapters Tier B, incluindo Grupo Mateus e Villefort |
+| `ENABLE_REVERSE_API` | `true` | Liga adapters Tier B, incluindo Grupo Mateus, Villefort, Pinheiro e Nordestão |
 | `HTTP_TIMEOUT` | `10` | Timeout por request, em segundos |
 | `MAX_PAGES` | `2` | Páginas de 50 itens por rede |
 | `IMPERSONATE` | `chrome` | Perfil TLS do `curl_cffi` |
@@ -89,7 +91,7 @@ Copie `.env.example` para `.env` ou defina as variáveis no ambiente:
 | `MATEUS_LATITUDE` | `-2.5157923` | Latitude da praça Mateus |
 | `MATEUS_LONGITUDE` | `-44.2452414` | Longitude da praça Mateus |
 | `MATEUS_MARKET_ID` | vazio | Força uma loja específica do Mateus |
-| `VIPCOMMERCE_LOJA_KEY` | vazio | Chave pública de loja do VipCommerce (Villefort) |
+| `VIPCOMMERCE_LOJA_KEY` | vazio | Chave pública de loja do VipCommerce (Villefort, Pinheiro e Nordestão) |
 
 ## Como funciona
 
@@ -104,6 +106,8 @@ flowchart LR
     A --> T[Treichel]
     A -.-> GM[Grupo Mateus]
     A -.-> V[Villefort]
+    A -.-> P[Pinheiro]
+    A -.-> N[Nordestão]
     A --> R[Matching + Ranking]
     R --> S
 ```
@@ -136,7 +140,7 @@ src/insights.py              cobertura, comparação e insights
 src/aggregator.py            orquestração paralela + ranking
 src/adapters/vtex.py         Tier A
 src/adapters/mateus.py       Tier B (Mateus Mais)
-src/adapters/vipcommerce.py  Tier B (Villefort; demais em pesquisa)
+src/adapters/vipcommerce.py  Tier B (Villefort, Pinheiro e Nordestão; Diniz em pesquisa)
 tests/                       testes offline e fixtures
 docs/api/                    registro de APIs descobertas
 ```
@@ -150,10 +154,10 @@ docs/api/                    registro de APIs descobertas
   por unidade.
 - Correspondências fuzzy são sinalizadas; confira o produto antes de comprar.
 - Tier B é experimental e vem habilitado por padrão; pode ser desligado com
-  `ENABLE_REVERSE_API=false`. Grupo Mateus e Villefort requerem revisão de ToS
-  antes de uso público.
-- Villefort depende da chave pública de loja do VipCommerce, configurada por
-  `VIPCOMMERCE_LOJA_KEY` e não versionada.
+  `ENABLE_REVERSE_API=false`. Grupo Mateus, Villefort, Pinheiro e Nordestão
+  requerem revisão de ToS antes de uso público.
+- Villefort, Pinheiro e Nordestão dependem da chave pública de loja do
+  VipCommerce, configurada por `VIPCOMMERCE_LOJA_KEY` e não versionada.
 - Assaí não expõe catálogo público de produtos; a compra online é via app ou
   parceiros de delivery.
 
@@ -167,9 +171,9 @@ docs/api/                    registro de APIs descobertas
   contornada.
 - Nenhum token, cookie ou segredo no repositório.
 - Nenhum dado pessoal é armazenado.
-- Grupo Mateus e Villefort usam endpoints anônimos do próprio front-end, atrás
-  de feature flag; não há login de cliente, token de usuário ou contorno de
-  proteção.
+- Grupo Mateus, Villefort, Pinheiro e Nordestão usam endpoints anônimos do
+  próprio front-end, atrás de feature flag; não há login de cliente, token de
+  usuário ou contorno de proteção.
 
 ## Roadmap
 
@@ -177,7 +181,7 @@ docs/api/                    registro de APIs descobertas
 - [ ] Comparação de cesta completa.
 - [ ] Páginas públicas por produto, com SEO.
 - [ ] API FastAPI e persistência em PostgreSQL.
-- [ ] Homologação das fontes VipCommerce (Pinheiro, Nordestão, Diniz), se os ToS permitirem.
+- [ ] Homologação da fonte VipCommerce (Diniz), se os ToS permitirem.
 - [ ] Adapter do Assaí somente com API de parceiro/feed oficial.
 
 ## Licença

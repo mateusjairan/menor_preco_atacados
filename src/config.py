@@ -102,18 +102,24 @@ TIER_A: tuple[ChainConfig, ...] = (
     ),
 )
 
-# --- Tier B: API reversa (experimental, desligada por padrão) ----------------
+# --- Tier B: API reversa (experimental, habilitada por padrão) --------------
 TIER_B: tuple[ChainConfig, ...] = (
     ChainConfig(
         "Pinheiro (Bom Vizinho)",
         "pinheiro",
-        None,
+        "https://www.lojaonline.pinheirosupermercado.com.br",
         "reverse",
         "CE",
         "vipcommerce",
-        False,
     ),
-    ChainConfig("Nordestão", "nordestao", None, "reverse", "RN", "vipcommerce", False),
+    ChainConfig(
+        "Nordestão",
+        "nordestao",
+        "https://www.lojaonline.nordestao.com.br",
+        "reverse",
+        "RN, PB",
+        "vipcommerce",
+    ),
     ChainConfig("Diniz", "diniz", None, "reverse", "CE", "vipcommerce", False),
     ChainConfig(
         "Grupo Mateus",

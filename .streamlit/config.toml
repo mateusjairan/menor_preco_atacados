@@ -1,10 +1,26 @@
 [theme]
 base = "light"
-primaryColor = "#0F766E"
-backgroundColor = "#F6F5F1"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#111827"
-font = "sans serif"
+primaryColor = "#6D28D9"
+backgroundColor = "#FBFAFF"
+secondaryBackgroundColor = "#F4F0FF"
+textColor = "#201A2E"
+linkColor = "#6D28D9"
+borderColor = "#E9E3F5"
+dataframeBorderColor = "#E9E3F5"
+dataframeHeaderBackgroundColor = "#F3EEFF"
+dataframeHeaderTextColor = "#3B2A5B"
+baseRadius = "10px"
+buttonRadius = "10px"
+paddingTop = "2rem"
+paddingBottom = "3rem"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@600;700&display=swap"
+baseFontSize = 15
+headingFontSizes = ["34px", "24px", "20px", "17px", "15px", "13px"]
+headingFontWeights = [700, 600, 600, 600, 500, 500]
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 600
+chartCategoricalColors = ["#6D28D9", "#8B5CF6", "#A78BFA", "#4C1D95", "#7E22CE", "#9333EA", "#C4B5FD"]
 
 [browser]
 gatherUsageStats = false

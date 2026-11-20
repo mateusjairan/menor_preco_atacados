@@ -85,8 +85,43 @@ def test_requires_loja_key(monkeypatch):
         adapter.fetch("leite", max_pages=1)
 
 
+def test_login_uses_endereco_servidor(monkeypatch):
+    """Nordestão resolve a vitrine em um host e exige login em outro."""
+
+    monkeypatch.setattr(config, "VIPCOMMERCE_LOJA_KEY", "chave-de-teste")
+    domain = {
+        "success": True,
+        "data": {
+            "id": 78,
+            "nome": "Nordestão",
+            "ativo": True,
+            "organizacao": {
+                "id": 52,
+                "nome": "Nordestao",
+                "enderecoServidor": "nordestaomaisvoce.com.br",
+            },
+        },
+    }
+    login = json.loads((FIXTURES / "vipcommerce_login.json").read_text("utf-8"))
+    search = json.loads((FIXTURES / "vipcommerce_search.json").read_text("utf-8"))
+    client = FakeClient(domain, login, search)
+    chain = next(chain for chain in config.TIER_B if chain.slug == "nordestao")
+
+    VipCommerceAdapter(chain, client=client).fetch("leite", max_pages=1)
+
+    assert client.get_calls[0][0].endswith("/dominio/lojaonline.nordestao.com.br")
+    assert client.post_calls[0][1]["domain"] == "nordestaomaisvoce.com.br"
+    assert client.headers["DomainKey"] == "nordestaomaisvoce.com.br"
+
+
+def test_regional_chains_are_implemented():
+    implemented = {chain.slug for chain in config.TIER_B if chain.implemented}
+    assert {"pinheiro", "nordestao", "mateus", "villefort"} <= implemented
+    assert "diniz" not in implemented
+
+
 def test_requires_base_url():
-    chain = next(chain for chain in config.TIER_B if chain.slug == "pinheiro")
+    chain = next(chain for chain in config.TIER_B if chain.slug == "diniz")
     adapter = VipCommerceAdapter(chain, client=_client())
 
     with pytest.raises(AdapterError, match="sem catálogo"):

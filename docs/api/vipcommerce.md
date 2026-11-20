@@ -1,7 +1,7 @@
 # VipCommerce — Tier B (experimental)
 
-Redes alvo: **Villefort** (implementado), **Pinheiro (Bom Vizinho)**,
-**Nordestão** e **Diniz**.
+Redes alvo: **Villefort**, **Pinheiro (Bom Vizinho)** e **Nordestão**
+(implementados), **Diniz** (em pesquisa).
 
 ## Arquitetura
 
@@ -15,14 +15,20 @@ GET  /org/{orgId}/filial/1/centro_distribuicao/1/loja/buscas/produtos/termo/{ter
 
 Base: `https://services.vipcommerce.com.br/api-admin/v1`.
 
-## Fluxo implementado — Villefort
+## Fluxo implementado
 
-1. **Domínio:** `villefortentrega.com.br` resolve para organização `120`.
+1. **Domínio:** o host da vitrine resolve para organização/filial.
+   - Villefort: `villefortentrega.com.br` → organização `120`
+   - Pinheiro: `lojaonline.pinheirosupermercado.com.br` → organização `180`
+   - Nordestão: `lojaonline.nordestao.com.br` → organização `52`
 2. **Login anônimo:** usuário `loja` + chave pública de cliente do bundle.
-3. **Busca:** `GET /org/120/filial/1/centro_distribuicao/1/loja/buscas/produtos/termo/leite?page=1`.
+   O campo `domain` deve ser o `organizacao.enderecoServidor` retornado pela
+   resolução. No Nordestão ele é `nordestaomaisvoce.com.br`, diferente da
+   vitrine.
+3. **Busca:** `GET /org/{orgId}/filial/1/centro_distribuicao/1/loja/buscas/produtos/termo/leite?page=1`.
 4. Headers de tenant:
    - `OrganizationId`
-   - `DomainKey`
+   - `DomainKey` (o mesmo `enderecoServidor`)
    - `Authorization: Bearer ...`
    - `sessao-id`
 
@@ -54,8 +60,10 @@ Sem a chave, o adapter falha com mensagem clara.
 ## Status
 
 - **Villefort:** ✅ experimental, validado ao vivo com busca por `leite`.
-- **Pinheiro, Nordestão, Diniz:** 🔬 fluxo conhecido; ainda não configurados.
-  É necessário revisar ToS, confirmar domínio/organização e criar fixture.
+- **Pinheiro:** ✅ experimental, validado ao vivo com `leite`, `arroz` e `coca cola`.
+- **Nordestão:** ✅ experimental, validado ao vivo com `leite`, `arroz` e `coca cola`.
+- **Diniz:** 🔬 fluxo conhecido; domínio/organização ainda não confirmados.
+  É necessário revisar ToS e criar fixture antes de ligar.
 
 ## Riscos
 

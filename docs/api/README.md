@@ -39,7 +39,7 @@ Status de cada fonte. Atualize ao descobrir/validar um endpoint.
 
 ## Tier B — reversas
 
-### VipCommerce (Villefort; Pinheiro, Nordestão, Diniz)
+### VipCommerce (Villefort, Pinheiro, Nordestão; Diniz)
 
 Detalhes do fluxo em [`vipcommerce.md`](vipcommerce.md).
 
@@ -47,18 +47,21 @@ Detalhes do fluxo em [`vipcommerce.md`](vipcommerce.md).
 - **Base:** `https://services.vipcommerce.com.br/api-admin/v1`
 - **Fluxo:**
   ```
-  GET  /organizacoes/filiais/dominio/{host}  -> orgId, filialId, domainKey
+  GET  /organizacoes/filiais/dominio/{host}  -> orgId, filialId, enderecoServidor
   POST /org/{orgId}/auth/loja/login          -> token anônimo da loja
   GET  /org/{orgId}/filial/1/centro_distribuicao/1/loja/buscas/produtos/termo/{termo}
   ```
 - **Headers de tenant:** `DomainKey`, `OrganizationId`, `sessao-id`
 - **Auth:** token anônimo obtido pelo front-end; chave pública via `VIPCOMMERCE_LOJA_KEY`
-- **Status:** ✅ experimental para Villefort; 🔬 Pinheiro/Nordestão/Diniz
+- **Status:** ✅ experimental para Villefort, Pinheiro e Nordestão; 🔬 Diniz
 - **Bloqueios:**
   - Revisar ToS antes de ligar.
   - Confirmar que a chamada é anônima (sem login de cliente).
   - Não versionar token ou chave.
   - Feature flag `ENABLE_REVERSE_API`.
+  - O login usa `organizacao.enderecoServidor`, não o domínio da vitrine.
+    Ex.: Nordestão resolve em `lojaonline.nordestao.com.br`, mas autentica em
+    `nordestaomaisvoce.com.br`.
 
 ### Grupo Mateus (Mateus Mais)
 
