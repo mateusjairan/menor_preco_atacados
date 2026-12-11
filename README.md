@@ -1,15 +1,40 @@
-# Radar de Preço NE
+# Radar de Preço CE
 
-Comparador de preços de supermercado para redes do Nordeste. Digite um produto
-e veja onde está mais barato, com comparação justa pelo **conteúdo total da
-embalagem** — inclusive quando ela é um multipack.
+Comparador de preços de supermercado focado no **Ceará**, fullstack JavaScript e
+pronto para a **Cloudflare**. Digite um produto e veja onde está mais barato,
+com comparação justa pelo **conteúdo total da embalagem** — inclusive quando ela
+é um multipack.
 
-![Painel do Radar de Preço NE](docs/screenshot.png)
+![Página inicial do Radar de Preço CE](docs/screenshot.png)
+
+## Stack
+
+- **Backend:** Hono no Cloudflare Workers (API + orquestração das fontes).
+- **Frontend:** React + Vite, servido por Cloudflare Workers Static Assets.
+- **Runtime:** `fetch` nativo da Cloudflare, cache de 5 min e rate limit por rede.
+- **Testes:** Vitest, 100% offline.
+
+A versão Python/Streamlit foi preservada em [`legacy-python/`](legacy-python/)
+apenas como referência histórica. A aplicação ativa é a JavaScript.
+
+## Escopo: Ceará
+
+O projeto mantém redes **com operação no Ceará**:
+
+- **Atacado:** Atacadão e Atacadão Treichel.
+- **Regionais:** São Luiz Supermercado (Instabuy), Pinheiro (Bom Vizinho),
+  Diniz, Grupo Mateus e Villefort.
+
+Ficaram fora do pool:
+
+- **GBarbosa**: saiu do Ceará; foi substituído pelo São Luiz.
+- **Mercantil Atacado** e **Hiperideal**: operação na Bahia.
+- **Nordestão**: operação no Rio Grande do Norte e Paraíba.
+- **Assaí**: tem loja no Ceará, mas não expõe catálogo público de produtos.
 
 ## O que o painel entrega
 
-- Busca em cinco redes de atacado e quatro fontes regionais (Grupo Mateus,
-  Villefort, Pinheiro e Nordestão).
+- Busca em duas redes de atacado e cinco fontes regionais com operação no CE.
 - Ranking justo pelo conteúdo da embalagem, não pelo preço de etiqueta.
 - Normalização de multipacks: `6x350ml`, `pack c/ 6`, `leve 12 pague 11`,
   `2x2L` e kits do tipo `2L + 2L`.
@@ -17,133 +42,233 @@ embalagem** — inclusive quando ela é um multipack.
 - Backfill de tamanho por EAN quando uma rede omite a quantidade.
 - Leitura de mercado determinística: cobertura, economia do mesmo produto,
   itens comparáveis e qualidade dos dados.
-- Exportação CSV compatível com Excel BR.
+- Filtros por coluna e ordenação na tabela, no estilo Excel.
+- Exportação CSV compatível com Excel BR, respeitando os filtros ativos.
 
 ## Status das fontes
 
 | Tier | Redes | Situação |
 |---|---|---|
-| A — Redes de atacado | GBarbosa, Mercantil Atacado, Hiperideal, Atacadão, Atacadão Treichel | Homologado |
-| B — API reversa | Grupo Mateus; Villefort, Pinheiro e Nordestão (VipCommerce); Diniz em pesquisa | Experimental, habilitado por padrão |
-| C — fora do escopo | Assaí (sem catálogo público), Extra, Carrefour, GPA, Novo Atacarejo, Recibom | Não suportado na v1 |
+| A — API pública VTEX | Atacadão, Atacadão Treichel | Homologado |
+| B — API reversa | São Luiz (Instabuy); Pinheiro, Diniz e Villefort (VipCommerce); Grupo Mateus (Mateus Mais) | Experimental, habilitado por padrão |
+| C — fora do escopo | Assaí | Sem catálogo público |
 
-Validação ao vivo em 20/11/2026: cinco redes de atacado, 214 itens para
-`leite integral 1l`, cerca de 3,1 s em cache frio. Grupo Mateus validado na
-loja Cohama (São Luís/MA) com 22 itens para `coca cola`. Villefort (VipCommerce)
-validado com 20 itens para `leite`. Pinheiro e Nordestão validados com 20 itens
-por página para `leite`, `arroz` e `coca cola`.
+As fontes Tier B podem ser desligadas com `ENABLE_REVERSE_API=false`. As fontes
+VipCommerce exigem `VIPCOMMERCE_LOJA_KEY`; sem a chave, aparecem desabilitadas
+no seletor e o motivo é exibido no painel.
 
 ## Como rodar
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements-dev.txt
-
-streamlit run app.py
-```
-
-Para rodar apenas o app:
+Pré-requisitos: Node.js 20.19+ e npm.
 
 ```bash
-pip install -r requirements.txt
-streamlit run app.py
+npm install
+npm run dev
 ```
 
-## Deploy
+O comando sobe dois processos:
 
-O caminho mais simples é o **Streamlit Community Cloud**:
+- API Hono no Worker local: `http://127.0.0.1:8787`
+- SPA com Vite: `http://localhost:5173` (proxy de `/api` para o Worker)
 
-1. Conecte o repositório público.
-2. Selecione `app.py` como arquivo principal.
-3. Mantenha `requirements.txt` na raiz.
-4. Configure as variáveis de ambiente no painel.
-5. Teste as nove redes: o egress compartilhado do Streamlit Cloud pode ser
-   bloqueado por alguma fonte. Se isso acontecer, remova a rede ou use um
-   container próprio com egress estável. As fontes experimentais podem ser
-   desligadas com `ENABLE_REVERSE_API=false`.
-
-Não tente hospedar Streamlit no GitHub Pages; ele exige um servidor Python.
-
-## Testes e qualidade
+Para rodar separadamente:
 
 ```bash
-pytest -q
-ruff check .
-black --check .
+npm run dev:api
+npm run dev:web
 ```
 
-Os testes são 100% offline: usam fixtures e monkeypatch no adapter. O CI roda a
-matriz Python 3.11, 3.12 e 3.13.
+## Configuração local
 
-## Configuração
+Copie `.dev.vars.example` para `.dev.vars` e ajuste o que precisar:
 
-Copie `.env.example` para `.env` ou defina as variáveis no ambiente:
+```bash
+cp .dev.vars.example .dev.vars
+```
+
+`VIPCOMMERCE_LOJA_KEY` é uma chave pública de loja obtida no bundle do site da
+plataforma (`lojaAuthJWT` no objeto de ambiente), mas **não é versionada**. A
+mesma chave atende Pinheiro, Diniz e Villefort e pode rotacionar quando a
+plataforma atualiza o bundle. Para as fontes VipCommerce funcionarem em
+produção, cadastre-a como secret:
+
+```bash
+npx wrangler secret put VIPCOMMERCE_LOJA_KEY
+```
 
 | Variável | Padrão | Função |
 |---|---|---|
-| `ENABLE_REVERSE_API` | `true` | Liga adapters Tier B, incluindo Grupo Mateus, Villefort, Pinheiro e Nordestão |
+| `ENABLE_REVERSE_API` | `true` | Liga os adapters Tier B (São Luiz/Instabuy, Mateus e VipCommerce) |
+| `RATE_LIMIT_ENABLED` | `true` | Liga o rate limit de entrada por cliente |
 | `HTTP_TIMEOUT` | `10` | Timeout por request, em segundos |
-| `MAX_PAGES` | `2` | Páginas de 50 itens por rede |
-| `IMPERSONATE` | `chrome` | Perfil TLS do `curl_cffi` |
+| `MAX_PAGES` | `2` | Páginas por rede (50 itens VTEX, 20 no VipCommerce) |
+| `CACHE_TTL` | `300` | TTL do cache de busca, em segundos |
 | `CONTACT_EMAIL` | `contato@seudominio.com.br` | Contato no `User-Agent` |
-| `MATEUS_CITY_CODE` | `2111300` | Cidade usada para resolver a loja Mateus |
-| `MATEUS_LATITUDE` | `-2.5157923` | Latitude da praça Mateus |
-| `MATEUS_LONGITUDE` | `-44.2452414` | Longitude da praça Mateus |
+| `MATEUS_CITY_CODE` | `2304400` | Cidade usada para resolver a loja Mateus (Fortaleza/CE) |
+| `MATEUS_LATITUDE` | `-3.7319` | Latitude da praça Mateus |
+| `MATEUS_LONGITUDE` | `-38.5267` | Longitude da praça Mateus |
 | `MATEUS_MARKET_ID` | vazio | Força uma loja específica do Mateus |
-| `VIPCOMMERCE_LOJA_KEY` | vazio | Chave pública de loja do VipCommerce (Villefort, Pinheiro e Nordestão) |
+| `VIPCOMMERCE_LOJA_KEY` | vazio | Chave pública de loja do VipCommerce |
+
+## Deploy na Cloudflare
+
+1. Autentique o Wrangler:
+
+   ```bash
+   npx wrangler login
+   ```
+
+2. Cadastre o secret (se for usar VipCommerce):
+
+   ```bash
+   npx wrangler secret put VIPCOMMERCE_LOJA_KEY
+   ```
+
+3. Faça o build e publique:
+
+   ```bash
+   npm run deploy
+   ```
+
+O `wrangler.jsonc` já configura:
+
+- Worker `radar-preco-ce` em `src/index.ts`;
+- assets estáticos em `dist/`;
+- fallback de SPA para rotas do cliente;
+- binding `RATE_LIMITER` (60 unidades por minuto por cliente/localização);
+- variáveis públicas em `vars`.
+
+O rate limit usa o binding nativo da Cloudflare. Se ele não existir (dev,
+testes ou preview sem configuração), o Worker cai para uma janela fixa em
+memória por isolate, suficiente para desenvolvimento mas não compartilhada
+entre isolates.
+
+O deploy também pode ser automatizado pelo workflow
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). Configure os
+secrets `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` no GitHub.
+
+Para staging, use `npm run deploy:staging` ou o workflow
+[`.github/workflows/deploy-staging.yml`](.github/workflows/deploy-staging.yml).
+O checklist completo de WAF, TLS, alertas, smoke test e rollback está em
+[`docs/deploy/cloudflare.md`](docs/deploy/cloudflare.md).
+
+### Observação sobre a rede da Cloudflare
+
+A versão Python usava `curl_cffi` com `impersonate` para compatibilidade TLS. No
+Workers usamos `fetch` nativo, sem impersonation. Alguns catálogos podem
+bloquear o egress compartilhado da Cloudflare; nesse caso, a rede aparece com
+erro no painel e as demais continuam funcionando. Não há contorno de captcha,
+challenge JS ou login.
+
+## API
+
+| Rota | Descrição |
+|---|---|
+| `GET /api/health` | Status do Worker |
+| `GET /api/chains` | Redes, disponibilidade e flags de configuração |
+| `GET /api/search?q=leite&chains=atacadao,saoluiz,mateus&reverse=1&pages=2` | Busca agregada |
+
+`GET /api/search` devolve o payload já normalizado: resultados por rede,
+produtos, ranking, resumo de mercado, insights, linhas da tabela e fontes.
+Quando a cota de entrada é excedida, a API responde `429` com o erro
+`rate_limited` e o header `Retry-After`. As respostas de busca incluem `ETag` e
+aceitam `If-None-Match` (retorno `304` sem corpo quando o payload não mudou).
 
 ## Como funciona
 
 ```mermaid
 flowchart LR
-    U[Usuário] --> S[Streamlit]
-    S --> A[Aggregator]
-    A --> G[GBarbosa]
-    A --> M[Mercantil]
-    A --> H[Hiperideal]
+    U[Usuário] --> SPA[React + Vite]
+    SPA --> API[Hono no Worker]
+    API --> A[Aggregator]
     A --> AT[Atacadão]
     A --> T[Treichel]
+    A -.-> SL[São Luiz]
+    A -.-> P[Pinheiro]
+    A -.-> D[Diniz]
     A -.-> GM[Grupo Mateus]
     A -.-> V[Villefort]
-    A -.-> P[Pinheiro]
-    A -.-> N[Nordestão]
     A --> R[Matching + Ranking]
-    R --> S
+    R --> API
 ```
 
 1. **Coleta** — um adapter por plataforma, escolhido por
    `ChainConfig.platform` (VTEX, Mateus Mais e VipCommerce), em paralelo com
-   `ThreadPoolExecutor`. Uma falha vira `ChainResult.error` e não derruba a busca.
-2. **Normalização** — `units.py` extrai o conteúdo total do nome e calcula
+   `Promise.all`. Uma falha vira `ChainResult.error` e não derruba a busca.
+2. **Normalização** — `src/units.ts` extrai o conteúdo total do nome e calcula
    `preço / conteúdo` na unidade base. Pack sem quantidade explícita fica sem
    preço unitário em vez de chutar.
 3. **Matching** — EAN exato primeiro; depois nome sem tamanho + mesmo
-   tamanho/unidade com `rapidfuzz` (≥85 agrupa; 60–84 agrupa com aviso).
+   tamanho/unidade com `fuzzball` (≥85 agrupa; 60–84 agrupa com aviso).
    Tamanhos diferentes nunca são agrupados.
 4. **Backfill** — se uma rede não informou o tamanho, o mesmo EAN de outra rede
    preenche o dado.
 5. **Ranking** — ordena por preço unitário; sem unidade vai para o fim. O painel
    destaca o menor geral, o menor por grupo e a economia do mesmo produto.
-6. **UI** — Streamlit só apresenta. Nenhum HTTP é feito em `app.py`.
+6. **UI** — a SPA só apresenta. Nenhum HTTP de catálogo é feito no navegador.
 
 ## Estrutura
 
 ```text
-app.py                       UI e leitura de mercado
-src/config.py                redes, flags, timeouts
-src/models.py                Product, ChainResult
-src/http.py                  curl_cffi + retry + rate limit + fallback
-src/units.py                 parse de tamanho e preço unitário
-src/matching.py              EAN + fuzzy + agrupamento
-src/insights.py              cobertura, comparação e insights
-src/aggregator.py            orquestração paralela + ranking
-src/adapters/vtex.py         Tier A
-src/adapters/mateus.py       Tier B (Mateus Mais)
-src/adapters/vipcommerce.py  Tier B (Villefort, Pinheiro e Nordestão; Diniz em pesquisa)
-tests/                       testes offline e fixtures
+src/index.ts                 entrada do Worker
+src/app.ts                   rotas Hono e fallback da SPA
+src/service.ts               payload de busca para a UI
+src/config.ts                redes, flags, timeouts e disponibilidade
+src/http.ts                  fetch + timeout + retry + rate limit upstream
+src/rate-limit.ts            rate limit de entrada (binding + memória)
+src/single-flight.ts         coalescência de buscas concorrentes
+src/logger.ts                logs JSON para observabilidade
+src/units.ts                 parse de tamanho e preço unitário
+src/matching.ts              EAN + fuzzy + agrupamento
+src/insights.ts              cobertura, comparação e insights
+src/aggregator.ts            orquestração paralela + ranking
+src/cache.ts                 Cache API + memória por isolate
+src/adapters/vtex.ts         Tier A
+src/adapters/instabuy.ts     Tier B (São Luiz Supermercado)
+src/adapters/mateus.ts       Tier B (Mateus Mais)
+src/adapters/vipcommerce.ts  Tier B (Pinheiro, Diniz e Villefort)
+shared/types.ts              tipos compartilhados entre Worker e SPA
+web/                         React + Vite
+tests/                       testes offline (Vitest)
 docs/api/                    registro de APIs descobertas
+legacy-python/               versão Python/Streamlit preservada
 ```
+
+## Desempenho
+
+- As redes rodam em paralelo no Worker; o tempo total é o da rede mais lenta,
+  não a soma de todas.
+- Cada rede respeita **2 req/s** (intervalo de 500 ms) entre páginas e chamadas
+  de autenticação. É uma escolha de compliance, não um gargalo acidental.
+- O binding `UPSTREAM_RATE_LIMITER` reforça esse limite entre isolates na mesma
+  localização (20 chamadas/10 s por rede). O throttle local continua cobrindo
+  dev/testes sem binding.
+- A API tem rate limit de entrada de **60 unidades por minuto por cliente**;
+  `/api/search` consome 5 unidades e as rotas baratas consomem 1. Acima do
+  limite a resposta é `429` com `Retry-After`.
+- VipCommerce faz domínio + login + busca. A sessão fica em cache por isolate
+  por até 10 minutos, então buscas seguintes com outros termos são mais rápidas.
+- Grupo Mateus faz lookup de loja + busca; a loja resolvida fica em cache.
+- A mesma busca fica 5 minutos no cache. Respostas com erro ficam no máximo
+  60 segundos, para não segurar um 403/422 antigo.
+- `MAX_PAGES=1` acelera a coleta, mas reduz a profundidade por rede.
+
+## Testes e qualidade
+
+```bash
+npm run lint          # Biome
+npm test              # Vitest (offline)
+npm run test:coverage # Vitest + thresholds de cobertura
+npm run typecheck
+npm run build
+npm run test:smoke    # sobe wrangler dev e valida runtime/assets/headers
+npm run check         # lint + typecheck + coverage + build + smoke
+```
+
+Os testes são 100% offline: usam fakes de cliente HTTP e fixtures inline. O CI
+roda Node 22, Biome, typecheck, testes com cobertura, build e smoke test do
+Worker. Os thresholds atuais são 75% statements, 65% branches, 70% functions e
+80% lines.
 
 ## Limitações conhecidas
 
@@ -154,10 +279,15 @@ docs/api/                    registro de APIs descobertas
   por unidade.
 - Correspondências fuzzy são sinalizadas; confira o produto antes de comprar.
 - Tier B é experimental e vem habilitado por padrão; pode ser desligado com
-  `ENABLE_REVERSE_API=false`. Grupo Mateus, Villefort, Pinheiro e Nordestão
-  requerem revisão de ToS antes de uso público.
-- Villefort, Pinheiro e Nordestão dependem da chave pública de loja do
-  VipCommerce, configurada por `VIPCOMMERCE_LOJA_KEY` e não versionada.
+  `ENABLE_REVERSE_API=false`.
+- Pinheiro, Diniz e Villefort dependem da chave pública de loja do VipCommerce,
+  configurada por `VIPCOMMERCE_LOJA_KEY` e não versionada. Essa chave pode
+  rotacionar quando a plataforma atualiza o bundle.
+- A fonte do São Luiz é o Instabuy/IBEcom; o adapter usa o header
+  `X-IB-Store-Id` com o ObjectId público da loja. A API foi validada ao vivo,
+  mas o comportamento pode variar por egress.
+- O egress da Cloudflare pode ser bloqueado por alguma rede; a falha é isolada
+  por fonte.
 - Assaí não expõe catálogo público de produtos; a compra online é via app ou
   parceiros de delivery.
 
@@ -165,23 +295,22 @@ docs/api/                    registro de APIs descobertas
 
 - Apenas endpoints públicos e uso anônimo.
 - Cache de 5 minutos e rate limit de 2 req/s por rede.
-- `curl_cffi` com `impersonate` para compatibilidade TLS, **não** para derrotar
-  captcha, challenge JS ou login.
-- Se uma rede bloquear de forma consistente, ela deve ser removida em vez de
-  contornada.
+- Rate limit de entrada por cliente para evitar que a API pública amplifique
+  requests contra os catálogos.
 - Nenhum token, cookie ou segredo no repositório.
 - Nenhum dado pessoal é armazenado.
-- Grupo Mateus, Villefort, Pinheiro e Nordestão usam endpoints anônimos do
+- Se uma rede bloquear de forma consistente, ela deve ser removida ou desligada
+  em vez de contornada.
+- São Luiz, Pinheiro, Diniz, Villefort e Grupo Mateus usam endpoints anônimos do
   próprio front-end, atrás de feature flag; não há login de cliente, token de
   usuário ou contorno de proteção.
 
 ## Roadmap
 
-- [ ] Histórico de preços e alertas.
+- [ ] Histórico de preços em D1/KV e alertas.
 - [ ] Comparação de cesta completa.
 - [ ] Páginas públicas por produto, com SEO.
-- [ ] API FastAPI e persistência em PostgreSQL.
-- [ ] Homologação da fonte VipCommerce (Diniz), se os ToS permitirem.
+- [ ] Expansão opcional para outras praças do Nordeste.
 - [ ] Adapter do Assaí somente com API de parceiro/feed oficial.
 
 ## Licença

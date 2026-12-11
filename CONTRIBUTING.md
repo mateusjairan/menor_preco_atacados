@@ -2,29 +2,40 @@
 
 ## Setup
 
+Pré-requisitos: Node.js 20.19+ e npm.
+
 ```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements-dev.txt
+npm install
+cp .dev.vars.example .dev.vars
+npm run dev
 ```
+
+A SPA sobe em `http://localhost:5173` e a API Hono em
+`http://127.0.0.1:8787`.
 
 ## Antes de abrir um PR
 
 ```bash
-pytest -q
-ruff check .
-black --check .
+npm run check
+```
+
+O comando roda typecheck, testes e build. Para validar o bundle do Worker:
+
+```bash
+npx wrangler deploy --dry-run --outdir .wrangler/dry-run
 ```
 
 ## Regras do projeto
 
-- `app.py` não faz HTTP; toda coleta fica em `src/`.
+- A SPA (`web/`) não faz HTTP de catálogo; toda coleta fica no Worker (`src/`).
 - Um adapter por plataforma, não por rede.
-- Não versionar `.env`, tokens, cookies ou chaves.
-- Testes são offline: use fixtures e monkeypatch, nunca rede real no CI.
-- Mudança de comportamento exige atualização de `AGENTS.md`, `docs/api/` e testes.
+- Não versionar `.dev.vars`, tokens, cookies ou chaves. Use
+  `wrangler secret put` em produção.
+- Testes são offline: use fakes e fixtures inline, nunca rede real no CI.
+- Mudança de comportamento exige atualização de `docs/api/` e testes.
 - Respeite os termos de uso das redes. Se uma fonte bloquear de forma
-  consistente, remova a fonte em vez de contornar a proteção.
+  consistente, remova ou desligue a fonte em vez de contornar a proteção.
+- A versão Python fica em `legacy-python/` e não é o alvo de novas features.
 
 ## Escopo de issues
 

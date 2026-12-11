@@ -1,5 +1,93 @@
 # Changelog
 
+## Não lançado
+
+- Limita `run_worker_first` a `/api` e `/api/*` e adiciona `web/public/_headers`
+  com CSP, HSTS, COOP/CORP, Permissions Policy e cache imutável para assets;
+  HTML/CSS/JS deixam de consumir requests e logs do Worker.
+- Adiciona página de introdução em `/`, move o comparador para `/comparar` e
+  rola automaticamente até o menor preço depois de cada busca, com foco na
+  região de resultados e respeito a `prefers-reduced-motion`.
+- Redesenha a interface com paleta neutra: remove gradientes, glassmorphism,
+  sombras coloridas e animações decorativas; reorganiza cabeçalho, métricas e
+  tabela, troca emojis por rótulos e reescreve a copy técnica exibida ao usuário.
+- Adiciona rate limit de entrada com binding nativo `RATE_LIMITER` e fallback
+  em memória; `/api/search` consome 5 unidades e as demais rotas 1.
+- Adiciona `UPSTREAM_RATE_LIMITER` para limitar chamadas por rede entre
+  isolates na mesma localização.
+- Coalesce buscas idênticas concorrentes com single-flight e aborta requests
+  upstream quando o timeout global vence.
+- Endurece headers de segurança com CSP sem `unsafe-inline`, HSTS, COOP/CORP e
+  Permissions Policy.
+- Valida URLs de catálogo (`http`/`https`) e neutraliza injeção de fórmula no
+  CSV exportado.
+- Adiciona ETag/`If-None-Match`, `X-Request-Id` e logs JSON estruturados.
+- Limita variáveis numéricas de ambiente a faixas seguras.
+- Adiciona Biome, thresholds de cobertura e smoke test real do Worker.
+- Adiciona ambiente staging, workflow dedicado e Actions fixadas por SHA.
+- Faz o workflow de deploy rodar lint, typecheck, testes, build e smoke antes
+  de publicar e aplica permissões mínimas nos workflows.
+
+## v2.4.0 — 2026-12-05
+
+- Troca a paleta roxa por **tons de azul** no CSS, favicon e `theme-color`.
+- Remove o selo “Cloudflare Workers · Hono + React + Vite” do cabeçalho.
+- Atualiza a captura de tela do README para o novo tema.
+- Cacheia a sessão do VipCommerce e a loja do Mateus entre buscas para reduzir
+  o tempo a partir da segunda consulta.
+- Erros de fonte ficam no cache por no máximo 60 segundos; respostas do cache
+  são sinalizadas no painel com os tempos da coleta original.
+- Mantém 177 testes offline, typecheck e build verdes.
+
+## v2.3.0 — 2026-12-05
+
+- Troca o **Cometa** pelo **São Luiz Supermercado**, rede mais popular de
+  Fortaleza/Ceará e líder de faturamento no estado.
+- Mantém a plataforma Instabuy/IBEcom, agora com o ObjectId público
+  `62e14cdf304c2fd7d2f8e005` no header `X-IB-Store-Id` e fallback de resolução
+  por subdomínio/domínio. Validado ao vivo (18 itens para `leite condensado`).
+- Atualiza testes, README e documentação (`docs/api/saoluiz.md`).
+
+## v2.2.0 — 2026-12-05
+
+- Substitui o **GBarbosa** (que saiu do Ceará) pelo **Cometa Supermercados**,
+  via adapter Instabuy/IBEcom (`supermercadocometa.instabuy.com.br`).
+- Documenta o fluxo Instabuy em `docs/api/cometa.md`; a API pode responder
+  403/429 em determinados egressos e fica isolada por fonte.
+- Atualiza o design para um visual mais moderno, centraliza o cabeçalho e
+  remove o card/pílula que envolvia a assinatura da stack.
+- Adiciona filtros por coluna e ordenação na tabela de resultados, no estilo
+  Excel, com contador de linhas e exportação CSV apenas das linhas filtradas.
+- Atualiza testes e documentação para o novo escopo de redes.
+
+## v2.1.0 — 2026-12-05
+
+- Foca o projeto no **Ceará**: mantém redes com operação no estado e remove
+  Mercantil Atacado, Hiperideal e Nordestão do pool de busca.
+- Habilita a **Diniz** via VipCommerce (`dinizsupermercados.com.br`,
+  organização `94`), validada ao vivo com a mesma chave pública da plataforma.
+- Renomeia aplicação, Worker, UI e documentação para **Radar de Preço CE**.
+- Muda a praça padrão do Grupo Mateus para Fortaleza/CE (`2304400`).
+- Atualiza testes, README, registro de APIs e workflow de deploy.
+- O painel passa a listar 7 redes implementadas: GBarbosa, Atacadão, Atacadão
+  Treichel, Pinheiro, Diniz, Grupo Mateus e Villefort.
+
+## v2.0.0 — 2026-12-05
+
+- Migra a aplicação de Python/Streamlit para **fullstack JavaScript**:
+  Hono no Cloudflare Workers, React + Vite e Static Assets no mesmo deploy.
+- Preserva **todas as redes existentes** — incluindo Atacadão e Assaí — conforme
+  decisão de produto. Nenhuma fonte foi removida.
+- Porta para TypeScript o parsing de unidades, matching por EAN + fuzzy,
+  backfill, ranking, insights e exportação CSV.
+- Troca `curl_cffi`/impersonation por `fetch` nativo com timeout, retry, rate
+  limit e cache de 5 minutos (Cache API + memória por isolate).
+- Adiciona API (`/api/health`, `/api/chains`, `/api/search`) e SPA responsiva
+  com KPIs, produto de referência, leitura de mercado, tabela e fontes.
+- Adiciona `wrangler.jsonc`, `.dev.vars.example`, workflows de CI e deploy na
+  Cloudflare e 157 testes offline com Vitest.
+- Preserva a base Python em `legacy-python/` como referência histórica.
+
 ## v1.4.0 — 2026-11-20
 
 - Adiciona Pinheiro (Bom Vizinho/CE) e Nordestão (RN/PB) como fontes regionais

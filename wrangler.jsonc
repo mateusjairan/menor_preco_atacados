@@ -1,0 +1,88 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "radar-preco-ce",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "upload_source_maps": true,
+  "observability": {
+    "enabled": true
+  },
+  // Limite aproximado por cliente e localização. O namespace_id deve ser
+  // único na conta Cloudflare; troque se outro Worker usar o mesmo valor.
+  "ratelimits": [
+    {
+      "name": "RATE_LIMITER",
+      "namespace_id": "20261201",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    },
+    {
+      "name": "UPSTREAM_RATE_LIMITER",
+      "namespace_id": "20261203",
+      "simple": {
+        "limit": 20,
+        "period": 10
+      }
+    }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Só a API passa pelo Worker. HTML/CSS/JS e o fallback da SPA são
+    // servidos diretamente; os headers dos assets ficam em web/public/_headers.
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "vars": {
+    "ENABLE_REVERSE_API": "true",
+    "RATE_LIMIT_ENABLED": "true",
+    "HTTP_TIMEOUT": "10",
+    "MAX_PAGES": "2",
+    "CACHE_TTL": "300",
+    "CONTACT_EMAIL": "contato@seudominio.com.br",
+    "MATEUS_CITY_CODE": "2304400",
+    "MATEUS_LATITUDE": "-3.7319",
+    "MATEUS_LONGITUDE": "-38.5267",
+    "MATEUS_MARKET_ID": ""
+  },
+  // `ratelimits` e `vars` não são herdados por ambientes nomeados.
+  "env": {
+    "staging": {
+      "name": "radar-preco-ce-staging",
+      "ratelimits": [
+        {
+          "name": "RATE_LIMITER",
+          "namespace_id": "20261202",
+          "simple": {
+            "limit": 60,
+            "period": 60
+          }
+        },
+        {
+          "name": "UPSTREAM_RATE_LIMITER",
+          "namespace_id": "20261204",
+          "simple": {
+            "limit": 20,
+            "period": 10
+          }
+        }
+      ],
+      "vars": {
+        "ENABLE_REVERSE_API": "true",
+        "RATE_LIMIT_ENABLED": "true",
+        "HTTP_TIMEOUT": "10",
+        "MAX_PAGES": "2",
+        "CACHE_TTL": "300",
+        "CONTACT_EMAIL": "contato@seudominio.com.br",
+        "MATEUS_CITY_CODE": "2304400",
+        "MATEUS_LATITUDE": "-3.7319",
+        "MATEUS_LONGITUDE": "-38.5267",
+        "MATEUS_MARKET_ID": ""
+      }
+    }
+  }
+  // A chave VIPCOMMERCE_LOJA_KEY não vai no repositório.
+  // Local: .dev.vars | Produção: wrangler secret put VIPCOMMERCE_LOJA_KEY
+}

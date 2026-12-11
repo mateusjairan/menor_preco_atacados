@@ -2,7 +2,7 @@
 
 Rede: **Assaí Atacadista**
 Site: `https://www.assai.com.br`
-Status: **não suportado** no v1.
+Status: **não suportado** no escopo atual.
 
 ## O que foi verificado
 

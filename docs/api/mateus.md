@@ -11,7 +11,7 @@ neste documento ou no adapter.
 ## 1. Resolver a loja
 
 ```http
-GET /api/products/market-category-group/?latitude=-2.5157923&longitude=-44.2452414&city_code=2111300
+GET /api/products/market-category-group/?latitude=-3.7319&longitude=-38.5267&city_code=2304400
 Host: app.mateusmais.com.br
 ```
 
@@ -24,8 +24,8 @@ primeiro mercado com `online_sell=true` do grupo `Mercado`.
     "name": "Mercado",
     "markets": [
       {
-        "id": "2857c51e-ffc9-4365-b39a-0156cfc032b9",
-        "name": "Supermercado Mateus Cohama",
+        "id": "8d5dfbd5-2150-43ee-b408-329c576550ea",
+        "name": "Mix Mateus José Walter",
         "online_sell": true
       }
     ]
@@ -33,7 +33,7 @@ primeiro mercado com `online_sell=true` do grupo `Mercado`.
 ]
 ```
 
-A praça padrão é São Luís/MA. Pode ser alterada por:
+A praça padrão é Fortaleza/CE. Pode ser alterada por:
 
 - `MATEUS_CITY_CODE`
 - `MATEUS_LATITUDE`
@@ -53,11 +53,11 @@ Corpo (campos relevantes):
 ```json
 {
   "facets": ["specification.*", "brand", "nodes"],
-  "params": "page=0&hitsPerPage=50&query=leite&facetFilters=[[\"market_id:2857c51e-ffc9-4365-b39a-0156cfc032b9\"],[\"for_sale:true\"]]",
+  "params": "page=0&hitsPerPage=50&query=leite&facetFilters=[[\"market_id:8d5dfbd5-2150-43ee-b408-329c576550ea\"],[\"for_sale:true\"]]",
   "index": "SHOWCASE_catalog_product_api_index_PROD_total_quantity_sold_desc",
   "service": "meilisearch",
   "market_priority": {
-    "market_ids": ["2857c51e-ffc9-4365-b39a-0156cfc032b9"]
+    "market_ids": ["8d5dfbd5-2150-43ee-b408-329c576550ea"]
   }
 }
 ```

@@ -1,7 +1,7 @@
 # VipCommerce — Tier B (experimental)
 
-Redes alvo: **Villefort**, **Pinheiro (Bom Vizinho)** e **Nordestão**
-(implementados), **Diniz** (em pesquisa).
+Redes alvo no escopo do Ceará: **Villefort**, **Pinheiro (Bom Vizinho)** e
+**Diniz**, todas implementadas.
 
 ## Arquitetura
 
@@ -20,11 +20,10 @@ Base: `https://services.vipcommerce.com.br/api-admin/v1`.
 1. **Domínio:** o host da vitrine resolve para organização/filial.
    - Villefort: `villefortentrega.com.br` → organização `120`
    - Pinheiro: `lojaonline.pinheirosupermercado.com.br` → organização `180`
-   - Nordestão: `lojaonline.nordestao.com.br` → organização `52`
+   - Diniz: `dinizsupermercados.com.br` → organização `94`
 2. **Login anônimo:** usuário `loja` + chave pública de cliente do bundle.
    O campo `domain` deve ser o `organizacao.enderecoServidor` retornado pela
-   resolução. No Nordestão ele é `nordestaomaisvoce.com.br`, diferente da
-   vitrine.
+   resolução; em algumas lojas ele difere do domínio da vitrine.
 3. **Busca:** `GET /org/{orgId}/filial/1/centro_distribuicao/1/loja/buscas/produtos/termo/leite?page=1`.
 4. Headers de tenant:
    - `OrganizationId`
@@ -42,6 +41,17 @@ VIPCOMMERCE_LOJA_KEY=<chave-publica-de-loja>
 ```
 
 Sem a chave, o adapter falha com mensagem clara.
+
+No bundle público da loja, o objeto de ambiente expõe `lojaUser` (`"loja"`) e
+`lojaAuthJWT` (o valor usado como `VIPCOMMERCE_LOJA_KEY`). A mesma chave atende
+Villefort, Pinheiro e Diniz. Como o bundle pode ser atualizado pela plataforma,
+a chave pode rotacionar: se o login passar a falhar, reextraia o valor atual.
+
+Em desenvolvimento, coloque a chave em `.dev.vars`. Em produção, use:
+
+```bash
+npx wrangler secret put VIPCOMMERCE_LOJA_KEY
+```
 
 ### Campos usados
 
@@ -61,9 +71,8 @@ Sem a chave, o adapter falha com mensagem clara.
 
 - **Villefort:** ✅ experimental, validado ao vivo com busca por `leite`.
 - **Pinheiro:** ✅ experimental, validado ao vivo com `leite`, `arroz` e `coca cola`.
-- **Nordestão:** ✅ experimental, validado ao vivo com `leite`, `arroz` e `coca cola`.
-- **Diniz:** 🔬 fluxo conhecido; domínio/organização ainda não confirmados.
-  É necessário revisar ToS e criar fixture antes de ligar.
+- **Diniz:** ✅ experimental, validado ao vivo com `leite` no domínio
+  `dinizsupermercados.com.br` (organização `94`).
 
 ## Riscos
 

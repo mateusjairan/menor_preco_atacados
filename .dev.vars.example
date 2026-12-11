@@ -1,0 +1,19 @@
+# Copie para .dev.vars (não versionado) e preencha o que precisar.
+# Em produção, use `wrangler secret put VIPCOMMERCE_LOJA_KEY`.
+ENABLE_REVERSE_API=true
+# Em dev/testes sem o binding RATE_LIMITER, usa a janela fixa em memória.
+RATE_LIMIT_ENABLED=true
+HTTP_TIMEOUT=10
+MAX_PAGES=2
+CACHE_TTL=300
+CONTACT_EMAIL=contato@seudominio.com.br
+
+# Grupo Mateus (Tier B): praça padrão (Fortaleza/CE) e, opcionalmente, uma loja específica.
+MATEUS_CITY_CODE=2304400
+MATEUS_LATITUDE=-3.7319
+MATEUS_LONGITUDE=-38.5267
+MATEUS_MARKET_ID=
+
+# VipCommerce (Tier B): chave pública de loja obtida no bundle do site.
+# A mesma chave da plataforma atende Pinheiro, Diniz e Villefort.
+VIPCOMMERCE_LOJA_KEY=
