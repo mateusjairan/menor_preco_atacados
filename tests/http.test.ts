@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { SubrequestCounter } from "../src/budget";
 import { HttpClient } from "../src/http";
 import { makeConfig } from "./helpers";
 
@@ -198,6 +199,43 @@ describe("HttpClient", () => {
 
     await expect(pending).rejects.toThrow("cancelado");
     expect(aborted).toBe(true);
+  });
+
+  it("conta cada tentativa HTTP, inclusive retry interno, no orçamento", async () => {
+    const budget = new SubrequestCounter(1);
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: "boom" }, 503))
+      .mockResolvedValueOnce(
+        jsonResponse({ ok: true }),
+      ) as unknown as typeof fetch;
+    const client = new HttpClient(
+      "gbarbosa",
+      makeConfig({ subrequestBudget: budget }),
+      { fetchImpl, minInterval: 0, backoff: [0] },
+    );
+
+    await expect(client.getJson("https://example.test/")).rejects.toThrow(
+      "orçamento de subrequests esgotado",
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(budget.used).toBe(1);
+  });
+
+  it("nega a requisição quando o orçamento já acabou", async () => {
+    const budget = new SubrequestCounter(2);
+    expect(budget.consume(2)).toBe(true);
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    const client = new HttpClient(
+      "gbarbosa",
+      makeConfig({ subrequestBudget: budget }),
+      { fetchImpl, minInterval: 0 },
+    );
+
+    await expect(client.getJson("https://example.test/")).rejects.toThrow(
+      "orçamento de subrequests esgotado",
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("POST envia JSON e Content-Type", async () => {

@@ -14,6 +14,23 @@
   termos monitorados e fallback ao vivo via `SEARCH_LIVE_FALLBACK`; novo
   `GET /api/snapshot`; `/cesta` volta a fazer uma única chamada rápida (sem
   lotes no cliente) e exibe a data da captura.
+- Correções de QA do pipeline/snapshot: orçamento **real** de 42 subrequests
+  por tick (HTTP com retries/auth/token/login/loja + D1, reserva 16 para D1;
+  margem de 8 sob os 50 do Worker Free; Paid documentado em 10.000, não 1000),
+  limite de 6 produtos por termo, recuperação de redes `running` stale
+  (`CAPTURE_STALE_MINUTES=30`), erro isolado por termo/item com retry apenas do
+  que falhou (inclusive termos extras; erro extra não invalida cesta completa),
+  gravação em batch único atômico, produto inalterado atualiza
+  `collected_at`/`last_seen_at` sem histórico, `markChainError` preserva
+  snapshot parcial/erro, execução toda em erro vira `failed` sem sobrescrever o
+  snapshot anterior, re-seed de execução sem linhas, `/api/search` marca rede
+  sem linha em `capture_terms` como `termo não capturado no snapshot` e cache
+  devolve `term` atual, fallback live desligado por padrão
+  (`SEARCH_LIVE_FALLBACK=false`, opt-in `true`), cache curto de `/api/basket`
+  (até 30s; 2 consultas D1 no miss, 0 no HIT), timeout de `/cesta` reduzido para
+  15s, staging em D1 separado (`radar-preco-ce-staging-db`) com cron desligado,
+  docs corrigidas (incluindo CPU Free de 10 ms e recomendação de Workers Paid
+  para captura completa).
 - Corrige o escopo cearense: remove **Atacadão Treichel** (Pelotas/RS) e
   **Villefort** (MG/GO) do pool, dos testes, docs e da captura/snapshot; ficam
   documentados como fora do CE junto com GBarbosa/Mercantil/Hiperideal/
@@ -21,7 +38,7 @@
   Diniz e Grupo Mateus) + 7 Tier C.
 - Hardening da cesta após QA: deadline próprio `BASKET_TIMEOUT=25s` por rede,
   páginas fixas em 1, fallback limitado a 2 termos extras, documentação do
-  custo de ~180–250 subrequests por invocação (Free 50 vs Paid 1000), cidade
+  custo de ~180–250 subrequests por invocação (Free 50 vs Paid 10.000), cidade
   validada/normalizada (máx. 80 caracteres; cache key com `normalizeName`),
   rejeição de slugs desconhecidos/fora do escopo em `chains`, single-flight do
   OAuth Mercadapp entre as 8 marcas, Origin/Referer derivado do `baseUrl` por

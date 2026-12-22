@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { BasketChainResult, Product } from "../shared/types";
+import { SubrequestCounter } from "../src/budget";
 import {
   D1SnapshotStore,
   getSnapshotStore,
   productKey,
+  withD1SubrequestBudget,
 } from "../src/snapshot-store";
 import { makeProduct } from "./helpers";
 import { MemorySnapshotStore } from "./memory-store";
@@ -419,11 +421,32 @@ describe("D1SnapshotStore", () => {
       if (kind === "first") return { ...runRow, total_chains: 0 };
       return { success: true, meta: { changes: 1, last_row_id: 1 } };
     });
+    const failed = await new D1SnapshotStore(
+      emptyDb as unknown as D1Database,
+    ).finalizeRunIfComplete(1, "2026-12-22T06:20:00.000Z");
+    expect(failed).toMatchObject({
+      status: "failed",
+      chainsDone: 0,
+      lastError: "nenhuma rede concluiu a captura com sucesso",
+    });
+
+    const allErrorDb = new FakeD1((sql, _params, kind) => {
+      if (kind === "all" && sql.includes("GROUP BY status")) {
+        return { results: [{ status: "error", count: 2 }] };
+      }
+      if (kind === "first" && sql.includes("WHERE id = ?")) return runRow;
+      return { success: true, meta: { changes: 1, last_row_id: 1 } };
+    });
+    const allError = await new D1SnapshotStore(
+      allErrorDb as unknown as D1Database,
+    ).finalizeRunIfComplete(1, "2026-12-22T06:20:00.000Z");
+    expect(allError).toMatchObject({ status: "failed", chainsDone: 0 });
     expect(
-      await new D1SnapshotStore(
-        emptyDb as unknown as D1Database,
-      ).finalizeRunIfComplete(1, "2026-12-22T06:20:00.000Z"),
-    ).toBeNull();
+      allErrorDb.calls.some(
+        (call) =>
+          call.kind === "run" && call.sql.includes("SET status = 'failed'"),
+      ),
+    ).toBe(true);
   });
 
   it("lê o snapshot publicado mais recente", async () => {
@@ -464,6 +487,8 @@ describe("D1SnapshotStore", () => {
       capturedAt: "2026-12-22T06:20:00.000Z",
     });
     expect(snapshot?.chains).toHaveLength(1);
+    // Leitura barata: 1 consulta para a execução publicada + 1 para as redes.
+    expect(db.calls).toHaveLength(2);
 
     const none = new D1SnapshotStore(
       new FakeD1((_sql, _params, kind) =>
@@ -497,8 +522,203 @@ describe("D1SnapshotStore", () => {
     expect(data.products[0]?.chainSlug).toBe("saoluiz");
     expect(data.products[0]?.packageUnit).toBe("kg");
 
+    expect(data.capturedChains).toEqual(["saoluiz", "mateus"]);
+
     const missing = await store.getSnapshotSearch(999, "arroz", []);
-    expect(missing).toEqual({ captured: false, products: [], errors: {} });
+    expect(missing).toEqual({
+      captured: false,
+      capturedChains: [],
+      products: [],
+      errors: {},
+    });
+  });
+
+  it("preserva snapshot parcial/erro em markChainError", async () => {
+    const db = new FakeD1();
+    const store = new D1SnapshotStore(db as unknown as D1Database);
+    const snapshot = chainResult({
+      complete: false,
+      total: null,
+      found: 7,
+      coverage: 7 / 12,
+      error: "tempo esgotado",
+      missing: [
+        {
+          itemId: "arroz",
+          label: "Arroz",
+          targetSize: 5,
+          targetUnit: "kg",
+          sizeLabel: "5 kg",
+        },
+      ],
+    });
+    await store.markChainError(
+      1,
+      "saoluiz",
+      "tempo esgotado",
+      "2026-12-22T06:10:00.000Z",
+      1200,
+      2,
+      snapshot,
+    );
+    const call = db.calls.find((entry) => entry.kind === "run");
+    expect(call?.sql).toContain("snapshot_json = CASE WHEN ?");
+    expect(call?.sql).toContain("missing_json = CASE WHEN ?");
+    expect(call?.params).toContain(JSON.stringify(snapshot));
+    expect(call?.params).toContain(JSON.stringify(snapshot.missing));
+    expect(call?.params).toContain(7);
+  });
+
+  it("recupera redes running stale: reenfileira ou marca erro após maxAttempts", async () => {
+    const db = new FakeD1((sql, _params, kind) => {
+      if (kind === "all" && sql.includes("status = 'running'")) {
+        return {
+          results: [
+            { id: 10, attempts: 1 },
+            { id: 11, attempts: 2 },
+          ],
+        };
+      }
+      return kind === "all"
+        ? { results: [] }
+        : kind === "first"
+          ? null
+          : { success: true, meta: { changes: 1, last_row_id: 1 } };
+    });
+    const store = new D1SnapshotStore(db as unknown as D1Database);
+    const result = await store.recoverStaleChains(
+      1,
+      "2026-12-22T05:30:00.000Z",
+      "2026-12-22T06:00:00.000Z",
+      2,
+    );
+    expect(result).toEqual({ requeued: 1, failed: 1 });
+    expect(db.batchCalls).toHaveLength(1);
+    expect(
+      db.batchCalls[0]?.some((s) => s.sql.includes("status = 'pending'")),
+    ).toBe(true);
+    expect(
+      db.batchCalls[0]?.some((s) => s.sql.includes("status = 'error'")),
+    ).toBe(true);
+  });
+
+  it("salva toda a captura em um único batch e mantém produto inalterado sem histórico", async () => {
+    const unchanged = makeProduct({
+      ean: "111",
+      name: "Arroz 5kg",
+      price: 25,
+      packageSize: 5,
+      packageUnit: "kg",
+      url: "https://example.test/unchanged",
+      collectedAt: "2026-12-23T06:00:00.000Z",
+    });
+    const existingRows = [
+      {
+        ...productRow,
+        product_key: productKey(unchanged),
+        name: unchanged.name,
+        brand: unchanged.brand,
+        ean: unchanged.ean,
+        price: unchanged.price,
+        list_price: unchanged.listPrice,
+        package_size: unchanged.packageSize,
+        package_unit: unchanged.packageUnit,
+        unit_price: unchanged.unitPrice,
+        url: unchanged.url,
+        image_url: unchanged.imageUrl,
+        access: unchanged.access,
+        collected_at: "2026-12-22T06:00:00.000Z",
+      },
+    ];
+    const db = new FakeD1((sql, _params, kind) => {
+      if (
+        kind === "all" &&
+        sql.includes("FROM products WHERE chain_slug = ?")
+      ) {
+        return { results: existingRows };
+      }
+      if (kind === "all") return { results: [] };
+      if (kind === "first") return null;
+      return { success: true, meta: { changes: 1, last_row_id: 50 } };
+    });
+    const store = new D1SnapshotStore(db as unknown as D1Database);
+    const stats = await store.saveChainCapture({
+      runId: 1,
+      nowIso: "2026-12-23T06:10:00.000Z",
+      result: chainResult(),
+      attempts: 1,
+      terms: [
+        {
+          term: "arroz",
+          products: [unchanged],
+          error: null,
+          elapsedMs: 1,
+        },
+      ],
+    });
+    expect(stats).toMatchObject({
+      inserted: 0,
+      updated: 0,
+      unchanged: 1,
+      historyWrites: 0,
+    });
+    expect(db.batchCalls).toHaveLength(1);
+    const batchSql = db.batchCalls[0]?.map((entry) => entry.sql) ?? [];
+    expect(
+      batchSql.some((sql) => sql.includes("UPDATE products SET collected_at")),
+    ).toBe(true);
+    expect(batchSql.some((sql) => sql.includes("price_history"))).toBe(false);
+  });
+
+  it("re-semeia redes quando a execução diária existente está sem linhas", async () => {
+    let countPhase = 0;
+    const db = new FakeD1((sql, _params, kind) => {
+      if (kind === "first" && sql.includes("WHERE run_date = ?")) {
+        return { ...runRow, total_chains: 0 };
+      }
+      if (kind === "first" && sql.includes("COUNT(*) as count")) {
+        countPhase += 1;
+        return { count: 0 };
+      }
+      if (kind === "all") return { results: [] };
+      return { success: true, meta: { changes: 1, last_row_id: 1 } };
+    });
+    const store = new D1SnapshotStore(db as unknown as D1Database);
+    const run = await store.getOrCreateDailyRun(
+      "2026-12-22",
+      "2026-12-22T06:00:00.000Z",
+      [
+        {
+          slug: "saoluiz",
+          name: "São Luiz",
+          city: "Fortaleza",
+          marketName: null,
+        },
+        { slug: "mateus", name: "Grupo Mateus", city: null, marketName: null },
+      ],
+    );
+    expect(countPhase).toBe(1);
+    expect(run.totalChains).toBe(2);
+    expect(db.batchCalls).toHaveLength(1);
+    expect(db.batchCalls[0]).toHaveLength(3);
+  });
+
+  it("conta chamadas D1 individuais e batch único no orçamento", async () => {
+    const db = new FakeD1((_sql, _params, kind) =>
+      kind === "all" ? { results: [] } : null,
+    );
+    const budget = new SubrequestCounter(10);
+    const wrapped = withD1SubrequestBudget(db as unknown as D1Database, budget);
+    const stmt = wrapped.prepare("SELECT 1");
+    await stmt.all();
+    await wrapped.prepare("UPDATE x SET y = ?").bind(1).run();
+    await wrapped.batch([
+      wrapped.prepare("INSERT 1"),
+      wrapped.prepare("INSERT 2"),
+    ]);
+    expect(budget.used).toBe(1 + 1 + 1);
+    // O batch não conta as statements internas separadamente.
+    expect(db.calls).toHaveLength(4);
   });
 
   it("retorna status da última execução e snapshot publicado", async () => {

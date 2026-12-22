@@ -12,6 +12,7 @@ import type {
   Product,
   SnapshotRunSummary,
 } from "../shared/types";
+import type { SubrequestBudget } from "./budget";
 import { normalizeName } from "./matching";
 import { safeHttpUrl } from "./utils";
 
@@ -81,8 +82,15 @@ export interface PublishedSnapshot {
 
 export interface SnapshotSearchData {
   captured: boolean;
+  /** Redes que têm linha em capture_terms para este termo/execução. */
+  capturedChains: string[];
   products: Product[];
   errors: Record<string, string>;
+}
+
+export interface StaleRecoveryResult {
+  requeued: number;
+  failed: number;
 }
 
 export interface SnapshotStoreStatus {
@@ -115,11 +123,19 @@ export interface SnapshotStore {
     nowIso: string,
     elapsedMs: number,
     attempts: number,
+    snapshot?: BasketChainResult,
   ): Promise<void>;
+  recoverStaleChains(
+    runId: number,
+    staleBeforeIso: string,
+    nowIso: string,
+    maxAttempts: number,
+  ): Promise<StaleRecoveryResult>;
   finalizeRunIfComplete(
     runId: number,
     nowIso: string,
   ): Promise<CaptureRunRecord | null>;
+  getPendingCount(runId: number): Promise<number>;
   setRunStatus(
     runId: number,
     status: CaptureRunStatus,
@@ -373,15 +389,100 @@ const PRODUCT_SELECT =
  * Resolve o store de snapshot: em produção usa o binding D1 `DB`; em testes
  * pode ser injetado `SNAPSHOT_STORE` no ambiente.
  */
-export function getSnapshotStore(env: unknown): SnapshotStore | null {
+export function getSnapshotStore(
+  env: unknown,
+  budget?: SubrequestBudget,
+): SnapshotStore | null {
   const record = env as {
     DB?: D1Database;
     SNAPSHOT_STORE?: SnapshotStore;
   } | null;
   if (!record) return null;
   if (record.SNAPSHOT_STORE) return record.SNAPSHOT_STORE;
-  if (record.DB) return new D1SnapshotStore(record.DB);
+  if (record.DB) {
+    return new D1SnapshotStore(
+      budget ? withD1SubrequestBudget(record.DB, budget) : record.DB,
+    );
+  }
   return null;
+}
+
+const RAW_STATEMENT = Symbol("raw-d1-statement");
+
+interface WrappedStatement extends D1PreparedStatement {
+  [RAW_STATEMENT]?: D1PreparedStatement;
+}
+
+/**
+ * Contabiliza cada chamada D1 (first/all/run/batch) no orçamento do tick.
+ * Um `batch` consolidado conta como uma chamada; por isso o store monta um
+ * único batch por captura em vez de vários blocos de 50.
+ */
+export function withD1SubrequestBudget(
+  db: D1Database,
+  budget: SubrequestBudget,
+): D1Database {
+  const wrap = (statement: D1PreparedStatement): WrappedStatement => {
+    const wrapped: WrappedStatement = {
+      [RAW_STATEMENT]: statement,
+      bind(...values: unknown[]) {
+        return wrap(statement.bind(...values));
+      },
+      async first<T = unknown>(columnName?: string): Promise<T | null> {
+        budget.consume(1);
+        return columnName === undefined
+          ? statement.first<T>()
+          : statement.first<T>(columnName);
+      },
+      async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+        budget.consume(1);
+        return statement.all<T>();
+      },
+      async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+        budget.consume(1);
+        return statement.run<T>();
+      },
+      async raw<T = unknown[]>(options?: {
+        columnNames?: boolean;
+      }): Promise<T[]> {
+        budget.consume(1);
+        const rawFn = statement.raw.bind(statement) as (options?: {
+          columnNames?: boolean;
+        }) => Promise<T[]>;
+        return rawFn(options);
+      },
+    } as unknown as WrappedStatement;
+    return wrapped;
+  };
+
+  const proxy = {
+    prepare(query: string) {
+      return wrap(db.prepare(query));
+    },
+    async batch<T = unknown>(
+      statements: D1PreparedStatement[],
+    ): Promise<D1Result<T>[]> {
+      budget.consume(1);
+      return db.batch<T>(
+        statements.map(
+          (statement) =>
+            (statement as WrappedStatement)[RAW_STATEMENT] ?? statement,
+        ),
+      );
+    },
+    async exec(query: string) {
+      budget.consume(1);
+      return db.exec(query);
+    },
+    async dump() {
+      budget.consume(1);
+      return db.dump();
+    },
+    async withSession() {
+      return proxy;
+    },
+  };
+  return proxy as unknown as D1Database;
 }
 
 export class D1SnapshotStore implements SnapshotStore {
@@ -396,7 +497,44 @@ export class D1SnapshotStore implements SnapshotStore {
       .prepare(`${RUN_SELECT} WHERE run_date = ? LIMIT 1`)
       .bind(runDate)
       .first<RunRow>();
-    if (existing) return mapRun(existing);
+    if (existing) {
+      const countRow = await this.db
+        .prepare(
+          "SELECT COUNT(*) as count FROM capture_run_chains WHERE run_id = ?",
+        )
+        .bind(existing.id)
+        .first<{ count: number }>();
+      if (Number(countRow?.count ?? 0) === 0 && chains.length > 0) {
+        const reseedStatements: D1PreparedStatement[] = chains.map((chain) =>
+          this.db
+            .prepare(
+              "INSERT OR IGNORE INTO capture_run_chains (run_id, chain_slug, chain_name, city, market_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(
+              existing.id,
+              chain.slug,
+              chain.name,
+              chain.city,
+              chain.marketName,
+              nowIso,
+              nowIso,
+            ),
+        );
+        reseedStatements.push(
+          this.db
+            .prepare(
+              "UPDATE capture_runs SET total_chains = ?, updated_at = ? WHERE id = ?",
+            )
+            .bind(chains.length, nowIso, existing.id),
+        );
+        await this.db.batch(reseedStatements);
+        return mapRun({
+          ...existing,
+          total_chains: chains.length,
+        });
+      }
+      return mapRun(existing);
+    }
 
     await this.db
       .prepare(
@@ -558,6 +696,15 @@ export class D1SnapshotStore implements SnapshotStore {
       const { changed, priceChanged } = productChanged(current, next);
       if (!changed) {
         stats.unchanged += 1;
+        // Produto sem mudança de dados: mantém preço/histórico intactos, mas
+        // atualiza quando foi visto pela última vez (ex.: collected_at na UI).
+        statements.push(
+          this.db
+            .prepare(
+              "UPDATE products SET collected_at = ?, last_seen_at = ?, updated_at = ? WHERE chain_slug = ? AND product_key = ?",
+            )
+            .bind(next.collectedAt, nowIso, nowIso, result.chainSlug, next.key),
+        );
         continue;
       }
       stats.updated += 1;
@@ -676,9 +823,8 @@ export class D1SnapshotStore implements SnapshotStore {
         .bind(nowIso, runId),
     );
 
-    for (let index = 0; index < statements.length; index += 50) {
-      await this.db.batch(statements.slice(index, index + 50));
-    }
+    // Um único batch transacional: evita snapshot parcial se algo falhar.
+    if (statements.length > 0) await this.db.batch(statements);
     return stats;
   }
 
@@ -713,14 +859,30 @@ export class D1SnapshotStore implements SnapshotStore {
     nowIso: string,
     elapsedMs: number,
     attempts: number,
+    snapshot?: BasketChainResult,
   ): Promise<void> {
+    const hasSnapshot = snapshot ? 1 : 0;
     await this.db
       .prepare(
-        "UPDATE capture_run_chains SET status = 'error', attempts = CASE WHEN attempts > ? THEN attempts ELSE ? END, error = ?, finished_at = ?, elapsed_ms = ?, updated_at = ? WHERE run_id = ? AND chain_slug = ?",
+        "UPDATE capture_run_chains SET status = 'error', attempts = CASE WHEN attempts > ? THEN attempts ELSE ? END, total = CASE WHEN ? THEN ? ELSE total END, found = CASE WHEN ? THEN ? ELSE found END, total_items = CASE WHEN ? THEN ? ELSE total_items END, coverage = CASE WHEN ? THEN ? ELSE coverage END, complete = CASE WHEN ? THEN ? ELSE complete END, missing_json = CASE WHEN ? THEN ? ELSE missing_json END, snapshot_json = CASE WHEN ? THEN ? ELSE snapshot_json END, error = ?, finished_at = ?, elapsed_ms = ?, updated_at = ? WHERE run_id = ? AND chain_slug = ?",
       )
       .bind(
         attempts,
         attempts,
+        hasSnapshot,
+        snapshot ? snapshot.total : null,
+        hasSnapshot,
+        snapshot ? snapshot.found : null,
+        hasSnapshot,
+        snapshot ? snapshot.totalItems : null,
+        hasSnapshot,
+        snapshot ? snapshot.coverage : null,
+        hasSnapshot,
+        snapshot ? (snapshot.complete ? 1 : 0) : null,
+        hasSnapshot,
+        snapshot ? JSON.stringify(snapshot.missing) : null,
+        hasSnapshot,
+        snapshot ? JSON.stringify(snapshot) : null,
         error,
         nowIso,
         Math.round(elapsedMs),
@@ -729,6 +891,46 @@ export class D1SnapshotStore implements SnapshotStore {
         chainSlug,
       )
       .run();
+  }
+
+  async recoverStaleChains(
+    runId: number,
+    staleBeforeIso: string,
+    nowIso: string,
+    maxAttempts: number,
+  ): Promise<StaleRecoveryResult> {
+    const rows = await this.db
+      .prepare(
+        "SELECT id, attempts FROM capture_run_chains WHERE run_id = ? AND status = 'running' AND COALESCE(updated_at, started_at) <= ?",
+      )
+      .bind(runId, staleBeforeIso)
+      .all<{ id: number; attempts: number }>();
+    const result: StaleRecoveryResult = { requeued: 0, failed: 0 };
+    const statements: D1PreparedStatement[] = [];
+    for (const row of rows.results ?? []) {
+      const attempts = Number(row.attempts ?? 0);
+      if (attempts >= maxAttempts) {
+        result.failed += 1;
+        statements.push(
+          this.db
+            .prepare(
+              "UPDATE capture_run_chains SET status = 'error', error = COALESCE(error, 'captura interrompida (running stale)'), finished_at = ?, updated_at = ? WHERE id = ? AND status = 'running'",
+            )
+            .bind(nowIso, nowIso, row.id),
+        );
+      } else {
+        result.requeued += 1;
+        statements.push(
+          this.db
+            .prepare(
+              "UPDATE capture_run_chains SET status = 'pending', error = NULL, started_at = NULL, updated_at = ? WHERE id = ? AND status = 'running'",
+            )
+            .bind(nowIso, row.id),
+        );
+      }
+    }
+    if (statements.length > 0) await this.db.batch(statements);
+    return result;
   }
 
   async finalizeRunIfComplete(
@@ -758,7 +960,27 @@ export class D1SnapshotStore implements SnapshotStore {
       .bind(runId)
       .first<RunRow>();
     if (!current) return null;
-    if (Number(current.total_chains ?? 0) === 0) return null;
+
+    if (Number(current.total_chains ?? 0) === 0 || done === 0) {
+      const failure = "nenhuma rede concluiu a captura com sucesso";
+      await this.db
+        .prepare(
+          "UPDATE capture_runs SET status = 'failed', chains_done = 0, chains_error = ?, last_error = COALESCE(last_error, ?), updated_at = ? WHERE id = ? AND status != 'completed'",
+        )
+        .bind(error, failure, nowIso, runId)
+        .run();
+      return {
+        ...mapRun(current),
+        status: current.status === "completed" ? "completed" : "failed",
+        chainsDone: current.status === "completed" ? current.chains_done : 0,
+        chainsError:
+          current.status === "completed" ? current.chains_error : error,
+        lastError:
+          current.status === "completed"
+            ? current.last_error
+            : (current.last_error ?? failure),
+      };
+    }
 
     if (current.status !== "completed") {
       await this.db
@@ -768,11 +990,24 @@ export class D1SnapshotStore implements SnapshotStore {
         .bind(nowIso, nowIso, done, error, nowIso, runId)
         .run();
     }
-    const updated = await this.db
-      .prepare(`${RUN_SELECT} WHERE id = ? LIMIT 1`)
+    return {
+      ...mapRun(current),
+      status: "completed",
+      completedAt: current.completed_at ?? nowIso,
+      publishedAt: current.published_at ?? nowIso,
+      chainsDone: done,
+      chainsError: error,
+    };
+  }
+
+  async getPendingCount(runId: number): Promise<number> {
+    const row = await this.db
+      .prepare(
+        "SELECT COUNT(*) as count FROM capture_run_chains WHERE run_id = ? AND status IN ('pending', 'running')",
+      )
       .bind(runId)
-      .first<RunRow>();
-    return updated ? mapRun(updated) : null;
+      .first<{ count: number }>();
+    return Number(row?.count ?? 0);
   }
 
   async setRunStatus(
@@ -840,9 +1075,12 @@ export class D1SnapshotStore implements SnapshotStore {
           .all<{ chain_slug: string; status: string; error: string | null }>();
 
     const errors: Record<string, string> = {};
+    const capturedChains: string[] = [];
     for (const row of termRows.results ?? []) {
-      if (row.status === "error" && row.error)
+      capturedChains.push(row.chain_slug);
+      if (row.status === "error" && row.error) {
         errors[row.chain_slug] = row.error;
+      }
     }
     const productRows = unique.length
       ? await this.db
@@ -858,7 +1096,8 @@ export class D1SnapshotStore implements SnapshotStore {
           .bind(runId, termKeyValue)
           .all<ProductRow>();
     return {
-      captured: (termRows.results ?? []).length > 0,
+      captured: capturedChains.length > 0,
+      capturedChains,
       products: (productRows.results ?? []).map(mapProductRow),
       errors,
     };

@@ -157,6 +157,7 @@ class CatalogAdapter extends BaseAdapter {
       failOnce?: Set<string>;
       missingOnce?: Set<string>;
       alwaysError?: string;
+      alwaysErrorTerms?: Set<string>;
     } = {},
   ) {
     super(chain);
@@ -166,6 +167,9 @@ class CatalogAdapter extends BaseAdapter {
     this.calls.push(term);
     if (this.options.alwaysError) {
       throw new AdapterError(this.options.alwaysError);
+    }
+    if (this.options.alwaysErrorTerms?.has(term)) {
+      throw new AdapterError("bloqueio temporário");
     }
     if (this.options.failOnce?.has(term)) {
       this.options.failOnce.delete(term);
@@ -274,8 +278,8 @@ describe("captura agendada", () => {
     const env = {
       SNAPSHOT_STORE: store,
       CAPTURE_BATCH_SIZE: "2",
-      CAPTURE_MAX_ATTEMPTS: "2",
-      CAPTURE_MAX_SUBREQUESTS: "40",
+      CAPTURE_MAX_ATTEMPTS: "1",
+      CAPTURE_MAX_SUBREQUESTS: "80",
     };
     const tick = await runCaptureTick(env, {
       chains: [goodChain, badChain],
@@ -303,6 +307,175 @@ describe("captura agendada", () => {
     expect(bad?.complete).toBe(false);
     expect(bad?.total).toBeNull();
     expect(bad?.error).toBe("bloqueio temporário");
+  });
+
+  it("isola erro de termo extra, tenta só o termo com falha e publica a cesta", async () => {
+    const chain = chainConfig("atacadao");
+    const adapter = new CatalogAdapter(chain, {
+      catalog: catalogFor(chain),
+      alwaysErrorTerms: new Set(["detergente"]),
+    });
+    const outcome = await captureChainSnapshot(chain, makeConfig(), adapter, {
+      maxAttempts: 2,
+      sleep: async () => undefined,
+      random: () => 0,
+    });
+
+    expect(outcome.result.complete).toBe(true);
+    expect(outcome.result.found).toBe(12);
+    expect(outcome.result.error).toBeNull();
+    expect(outcome.attempts).toBe(2);
+    expect(adapter.calls.filter((term) => term === "detergente")).toHaveLength(
+      2,
+    );
+    expect(adapter.calls.filter((term) => term === "arroz")).toHaveLength(1);
+    const detergent = outcome.terms.find((term) => term.term === "detergente");
+    expect(detergent?.error).toBe("bloqueio temporário");
+    expect(detergent?.products).toEqual([]);
+
+    const store = new MemorySnapshotStore();
+    const tick = await runCaptureTick(
+      { SNAPSHOT_STORE: store, CAPTURE_MAX_ATTEMPTS: "2" },
+      {
+        chains: [chain],
+        now: new Date("2026-12-22T06:00:00.000Z"),
+        adapterFactory: () => adapter,
+        sleep: async () => undefined,
+        random: () => 0,
+      },
+    );
+    expect(tick.status).toBe("completed");
+    expect(tick.processedChains[0]).toMatchObject({
+      chainSlug: "atacadao",
+      complete: true,
+      error: null,
+    });
+    const snapshot = await store.getLatestPublishedSnapshot();
+    expect(snapshot?.chains[0]?.complete).toBe(true);
+    const term = [...store.terms.values()].find(
+      (entry) =>
+        entry.chainSlug === chain.slug && entry.termKey === "detergente",
+    );
+    expect(term).toMatchObject({
+      status: "error",
+      error: "bloqueio temporário",
+    });
+  });
+
+  it("limita a quantidade de produtos salvos por termo", async () => {
+    const chain = chainConfig("atacadao");
+    const catalog = catalogFor(chain);
+    catalog.detergente = Array.from({ length: 10 }, (_, index) =>
+      makeProduct({
+        chain: chain.name,
+        chainSlug: chain.slug,
+        name: `Detergente Neutro ${index + 1} 500ml`,
+        ean: `det-${index}`,
+        price: 3 + index * 0.1,
+        packageSize: 500,
+        packageUnit: "ml",
+        url: `https://example.test/detergente/${index}`,
+        access: "reverse",
+      }),
+    );
+    const adapter = new CatalogAdapter(chain, { catalog });
+    const outcome = await captureChainSnapshot(chain, makeConfig(), adapter, {
+      maxProductsPerTerm: 6,
+      sleep: async () => undefined,
+    });
+    const detergent = outcome.terms.find((term) => term.term === "detergente");
+    expect(detergent?.products).toHaveLength(6);
+  });
+
+  it("recupera rede running stale no início do tick e volta a capturar", async () => {
+    const store = new MemorySnapshotStore();
+    const chain = chainConfig("atacadao");
+    const now = new Date("2026-12-22T06:00:00.000Z");
+    const run = await store.getOrCreateDailyRun(
+      "2026-12-22",
+      now.toISOString(),
+      [{ slug: chain.slug, name: chain.name, city: null, marketName: null }],
+    );
+    await store.claimPendingChains(run.id, 1, now.toISOString());
+    expect(store.chains[0]?.status).toBe("running");
+
+    const tick = await runCaptureTick(
+      {
+        SNAPSHOT_STORE: store,
+        CAPTURE_STALE_MINUTES: "30",
+        CAPTURE_MAX_ATTEMPTS: "2",
+      },
+      {
+        chains: [chain],
+        now: new Date("2026-12-22T06:31:00.000Z"),
+        adapterFactory: () =>
+          new CatalogAdapter(chain, { catalog: catalogFor(chain) }),
+        sleep: async () => undefined,
+        random: () => 0,
+      },
+    );
+
+    expect(tick.recovered).toEqual({ requeued: 1, failed: 0 });
+    expect(tick.status).toBe("completed");
+    expect(tick.processedChains.map((entry) => entry.chainSlug)).toEqual([
+      "atacadao",
+    ]);
+    expect(store.chains[0]?.attempts).toBe(2);
+  });
+
+  it("marca execução toda em erro como failed e preserva o snapshot anterior", async () => {
+    const store = new MemorySnapshotStore();
+    const chain = chainConfig("atacadao");
+    const previousNow = "2026-12-21T06:00:00.000Z";
+    const previousRun = await store.getOrCreateDailyRun(
+      "2026-12-21",
+      previousNow,
+      [{ slug: chain.slug, name: chain.name, city: null, marketName: null }],
+    );
+    await store.claimPendingChains(previousRun.id, 1, previousNow);
+    const goodAdapter = new CatalogAdapter(chain, {
+      catalog: catalogFor(chain),
+    });
+    const previousOutcome = await captureChainSnapshot(
+      chain,
+      makeConfig(),
+      goodAdapter,
+      { sleep: async () => undefined },
+    );
+    await store.saveChainCapture({
+      runId: previousRun.id,
+      nowIso: previousNow,
+      result: previousOutcome.result,
+      terms: previousOutcome.terms,
+      attempts: 1,
+    });
+    await store.finalizeRunIfComplete(previousRun.id, previousNow);
+    const previousSnapshot = await store.getLatestPublishedSnapshot();
+    expect(previousSnapshot?.runId).toBe(previousRun.id);
+
+    const tick = await runCaptureTick(
+      {
+        SNAPSHOT_STORE: store,
+        CAPTURE_MAX_ATTEMPTS: "1",
+        CAPTURE_MAX_SUBREQUESTS: "80",
+      },
+      {
+        chains: [chain],
+        now: new Date("2026-12-22T06:00:00.000Z"),
+        adapterFactory: () =>
+          new CatalogAdapter(chain, { alwaysError: "bloqueio temporário" }),
+        sleep: async () => undefined,
+        random: () => 0,
+      },
+    );
+
+    expect(tick.status).toBe("failed");
+    expect(tick.completedRun).toBe(false);
+    expect(tick.error).toContain("nenhuma rede");
+    expect(store.runs[1]?.status).toBe("failed");
+    const published = await store.getLatestPublishedSnapshot();
+    expect(published?.runId).toBe(previousRun.id);
+    expect(published?.capturedAt).toBe(previousSnapshot?.capturedAt);
   });
 
   it("processa um lote por tick, finaliza e publica só ao completar", async () => {
@@ -446,6 +619,38 @@ describe("captura agendada", () => {
         (entry) => entry.recordedAt >= "2026-12-23T00:00:00.000Z",
       ),
     ).toBe(true);
+  });
+
+  it("preserva snapshot parcial via markChainError quando a gravação falha", async () => {
+    const store = new MemorySnapshotStore();
+    const chain = chainConfig("atacadao");
+    store.saveChainCapture = async () => {
+      throw new Error("batch falhou");
+    };
+    const tick = await runCaptureTick(
+      { SNAPSHOT_STORE: store },
+      {
+        chains: [chain],
+        now: new Date("2026-12-22T06:00:00.000Z"),
+        adapterFactory: () =>
+          new CatalogAdapter(chain, { catalog: catalogFor(chain) }),
+        sleep: async () => undefined,
+        random: () => 0,
+      },
+    );
+
+    expect(tick.status).toBe("failed");
+    expect(tick.processedChains[0]).toMatchObject({
+      error: "batch falhou",
+      complete: true,
+      found: 12,
+    });
+    expect(store.chains[0]?.status).toBe("error");
+    expect(store.chains[0]?.snapshot).toMatchObject({
+      complete: true,
+      found: 12,
+      error: "batch falhou",
+    });
   });
 
   it("retorna erro amigável sem DB e o scheduled nunca lança", async () => {

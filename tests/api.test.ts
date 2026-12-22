@@ -88,6 +88,11 @@ const env = {
   },
 } as never;
 
+const liveEnv = {
+  ...(env as Record<string, unknown>),
+  SEARCH_LIVE_FALLBACK: "true",
+} as never;
+
 const NOW = "2026-12-22T06:00:00.000Z";
 
 function chainResult(
@@ -254,7 +259,7 @@ describe("API Hono", () => {
     const first = await app.request(
       "/api/search?q=leite&chains=saoluiz&reverse=1",
       {},
-      env,
+      liveEnv,
     );
     expect(first.status).toBe(200);
     expect(first.headers.get("X-Radar-Cache")).toBe("MISS");
@@ -269,7 +274,7 @@ describe("API Hono", () => {
     const second = await app.request(
       "/api/search?q=leite&chains=saoluiz&reverse=1",
       {},
-      env,
+      liveEnv,
     );
     expect(second.status).toBe(200);
     expect(second.headers.get("X-Radar-Cache")).toBe("HIT");
@@ -281,6 +286,39 @@ describe("API Hono", () => {
       cached: true,
     });
     expect(buildSearchResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("normaliza o termo na chave do cache live e devolve o termo atual", async () => {
+    const first = await app.request(
+      "/api/search?q=Caf%C3%A9&chains=saoluiz&reverse=1",
+      {},
+      liveEnv,
+    );
+    expect(first.status).toBe(200);
+    const second = await app.request(
+      "/api/search?q=cafe&chains=saoluiz&reverse=1",
+      {},
+      liveEnv,
+    );
+    expect(second.status).toBe(200);
+    expect(second.headers.get("X-Radar-Cache")).toBe("HIT");
+    const body = (await second.json()) as SearchResponse;
+    expect(body.term).toBe("cafe");
+    expect(buildSearchResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("mantém o fallback live desligado por padrão", async () => {
+    const response = await app.request(
+      "/api/search?q=leite&chains=saoluiz&reverse=1",
+      {},
+      env,
+    );
+    expect(response.status).toBe(503);
+    const body = (await response.json()) as { error: string; message: string };
+    expect(body.error).toBe("snapshot_unavailable");
+    expect(body.message).toContain("Termos monitorados");
+    expect(body.message).toContain("arroz");
+    expect(buildSearchResponse).not.toHaveBeenCalled();
   });
 
   it("serve /api/search pelo snapshot quando o termo foi capturado", async () => {
@@ -318,6 +356,7 @@ describe("API Hono", () => {
     );
     expect(response.status).toBe(200);
     const body = (await response.json()) as SearchResponse;
+    expect(body.term).toBe("ARROZ");
     expect(body.source).toBe("snapshot");
     expect(body.capturedAt).toBe(NOW);
     expect(body.snapshotRunId).toBe(1);
@@ -330,7 +369,77 @@ describe("API Hono", () => {
       storeEnv,
     );
     expect(cached.headers.get("X-Radar-Cache")).toBe("HIT");
-    expect(((await cached.json()) as SearchResponse).source).toBe("snapshot");
+    const cachedBody = (await cached.json()) as SearchResponse;
+    expect(cachedBody.term).toBe("arroz");
+    expect(cachedBody.source).toBe("snapshot");
+  });
+
+  it("marca rede sem linha em capture_terms como termo não capturado", async () => {
+    const store = new MemorySnapshotStore();
+    const product = makeProduct({
+      chain: "São Luiz",
+      chainSlug: "saoluiz",
+      name: "Arroz Tipo 1 5kg",
+      price: 25.9,
+      packageSize: 5,
+      packageUnit: "kg",
+      url: "https://example.test/arroz",
+    });
+    const run = await store.getOrCreateDailyRun("2026-12-22", NOW, [
+      {
+        slug: "saoluiz",
+        name: "São Luiz",
+        city: "Fortaleza",
+        marketName: "Miguel Dias",
+      },
+      { slug: "mateus", name: "Grupo Mateus", city: null, marketName: null },
+    ]);
+    await store.claimPendingChains(run.id, 2, NOW);
+    await store.saveChainCapture({
+      runId: run.id,
+      nowIso: NOW,
+      result: chainResult("saoluiz", 119),
+      terms: [
+        {
+          term: "arroz",
+          products: [product],
+          error: null,
+          elapsedMs: 5,
+        },
+      ],
+      attempts: 1,
+    });
+    await store.saveChainCapture({
+      runId: run.id,
+      nowIso: NOW,
+      result: chainResult("mateus", 100, {
+        chain: "Grupo Mateus",
+        city: null,
+        marketName: null,
+      }),
+      terms: [],
+      attempts: 1,
+    });
+    await store.finalizeRunIfComplete(run.id, NOW);
+    const storeEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+    } as never;
+
+    const response = await app.request(
+      "/api/search?q=arroz&chains=saoluiz,mateus&reverse=1",
+      {},
+      storeEnv,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as SearchResponse;
+    const saoLuiz = body.results.find((result) => result.slug === "saoluiz");
+    const mateus = body.results.find((result) => result.slug === "mateus");
+    expect(saoLuiz?.products).toHaveLength(1);
+    expect(saoLuiz?.error).toBeNull();
+    expect(mateus?.products).toEqual([]);
+    expect(mateus?.error).toBe("termo não capturado no snapshot");
+    expect(body.summary.errors).toBe(1);
   });
 
   it("busca termo não capturado ao vivo quando fallback está ligado e rejeita quando desligado", async () => {
@@ -341,10 +450,20 @@ describe("API Hono", () => {
       SNAPSHOT_STORE: store,
     } as never;
 
-    const live = await app.request(
+    const defaultBlocked = await app.request(
       "/api/search?q=termo-nao-capturado&chains=saoluiz&reverse=1",
       {},
       storeEnv,
+    );
+    expect(defaultBlocked.status).toBe(503);
+
+    const live = await app.request(
+      "/api/search?q=termo-nao-capturado&chains=saoluiz&reverse=1",
+      {},
+      {
+        ...(storeEnv as Record<string, unknown>),
+        SEARCH_LIVE_FALLBACK: "true",
+      } as never,
     );
     expect(live.status).toBe(200);
     expect(((await live.json()) as SearchResponse).source).toBe("live");
@@ -374,8 +493,8 @@ describe("API Hono", () => {
 
     const url = "/api/search?q=concorrente&chains=saoluiz&reverse=1";
     const [first, second] = await Promise.all([
-      app.request(url, {}, env),
-      app.request(url, {}, env),
+      app.request(url, {}, liveEnv),
+      app.request(url, {}, liveEnv),
     ]);
 
     expect(first.status).toBe(200);
@@ -385,7 +504,7 @@ describe("API Hono", () => {
 
   it("responde 304 quando o ETag bate", async () => {
     const url = "/api/search?q=etag&chains=saoluiz&reverse=1";
-    const first = await app.request(url, {}, env);
+    const first = await app.request(url, {}, liveEnv);
     expect(first.status).toBe(200);
     const etag = first.headers.get("ETag");
     if (!etag) throw new Error("ETag ausente");
@@ -393,7 +512,7 @@ describe("API Hono", () => {
     const second = await app.request(
       url,
       { headers: { "If-None-Match": etag } },
-      env,
+      liveEnv,
     );
     expect(second.status).toBe(304);
     expect(second.headers.get("ETag")).toBe(etag);
@@ -433,7 +552,7 @@ describe("API Hono", () => {
   it("permite desligar o rate limit por configuração", async () => {
     const limit = vi.fn(async () => ({ success: false }));
     const rateEnv = {
-      ...(env as Record<string, unknown>),
+      ...(liveEnv as Record<string, unknown>),
       RATE_LIMIT_ENABLED: "false",
       RATE_LIMITER: { limit },
     } as never;
@@ -454,7 +573,7 @@ describe("API Hono", () => {
     const response = await app.request(
       "/api/search?q=erro&chains=saoluiz&reverse=1",
       {},
-      env,
+      liveEnv,
     );
 
     expect(response.status).toBe(500);
@@ -557,6 +676,40 @@ describe("API Hono", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("/api/basket usa cache curto e evita nova leitura do snapshot no HIT", async () => {
+    const store = new MemorySnapshotStore();
+    await seedPublishedSnapshot(store, [chainResult("saoluiz", 120)]);
+    const readSpy = vi.spyOn(store, "getLatestPublishedSnapshot");
+    const storeEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+    } as never;
+
+    const first = await app.request("/api/basket?city=Fortaleza", {}, storeEnv);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("X-Radar-Cache")).toBe("MISS");
+    expect(first.headers.get("Cache-Control")).toContain("max-age=30");
+    const firstBody = (await first.json()) as { cached?: boolean };
+    expect(firstBody.cached).toBe(false);
+    expect(readSpy).toHaveBeenCalledTimes(1);
+
+    const second = await app.request(
+      "/api/basket?city=fortaleza",
+      {},
+      storeEnv,
+    );
+    expect(second.status).toBe(200);
+    expect(second.headers.get("X-Radar-Cache")).toBe("HIT");
+    const secondBody = (await second.json()) as { cached?: boolean };
+    expect(secondBody.cached).toBe(true);
+    expect(readSpy).toHaveBeenCalledTimes(1);
+
+    const other = await app.request("/api/basket", {}, storeEnv);
+    expect(other.status).toBe(200);
+    expect(other.headers.get("X-Radar-Cache")).toBe("MISS");
+    expect(readSpy).toHaveBeenCalledTimes(2);
   });
 
   it("valida chains e city no /api/basket com snapshot", async () => {

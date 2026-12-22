@@ -219,21 +219,29 @@ describe("escopo Ceará", () => {
 
   it("configura o pipeline de captura e o fallback da busca", () => {
     const config = createConfig({});
-    expect(config.searchLiveFallback).toBe(true);
+    expect(config.searchLiveFallback).toBe(false);
     expect(config.captureBatchSize).toBe(1);
     expect(config.captureRetentionDays).toBe(45);
     expect(config.captureMaxAttempts).toBe(2);
-    expect(config.captureMaxSubrequests).toBe(40);
+    expect(config.captureMaxSubrequests).toBe(42);
+    expect(config.captureMaxProductsPerTerm).toBe(6);
+    expect(config.captureStaleMinutes).toBe(30);
     expect(
       createConfig({
-        SEARCH_LIVE_FALLBACK: "false",
+        SEARCH_LIVE_FALLBACK: "true",
         CAPTURE_BATCH_SIZE: "99",
         CAPTURE_RETENTION_DAYS: "9999",
+        CAPTURE_MAX_SUBREQUESTS: "9999",
+        CAPTURE_MAX_PRODUCTS_PER_TERM: "99",
+        CAPTURE_STALE_MINUTES: "1",
       }),
     ).toMatchObject({
-      searchLiveFallback: false,
+      searchLiveFallback: true,
       captureBatchSize: 2,
       captureRetentionDays: 365,
+      captureMaxSubrequests: 1000,
+      captureMaxProductsPerTerm: 20,
+      captureStaleMinutes: 5,
     });
   });
 

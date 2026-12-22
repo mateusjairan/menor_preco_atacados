@@ -339,10 +339,11 @@ export function BasketPage({
     void reloadKey;
     const controller = new AbortController();
     let timedOut = false;
+    // Leitura do snapshot no D1 é rápida; 15s cobre picos sem prender a UI.
     const timeout = window.setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 90_000);
+    }, 15_000);
 
     setState("loading");
     setData(null);

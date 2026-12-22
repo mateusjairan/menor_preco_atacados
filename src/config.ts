@@ -7,6 +7,7 @@
  */
 
 import type { Access, ChainInfo, Platform, Tier } from "../shared/types";
+import type { SubrequestBudget } from "./budget";
 
 export interface ChainConfig {
   name: string;
@@ -58,6 +59,8 @@ export interface Bindings {
   CAPTURE_RETENTION_DAYS?: string;
   CAPTURE_MAX_ATTEMPTS?: string;
   CAPTURE_MAX_SUBREQUESTS?: string;
+  CAPTURE_MAX_PRODUCTS_PER_TERM?: string;
+  CAPTURE_STALE_MINUTES?: string;
 }
 
 export type Env = Bindings & Record<string, unknown>;
@@ -82,7 +85,12 @@ export interface AppConfig {
   captureBatchSize: number;
   captureRetentionDays: number;
   captureMaxAttempts: number;
+  /** Orçamento TOTAL por tick (HTTP + retries/auth + chamadas D1). */
   captureMaxSubrequests: number;
+  captureMaxProductsPerTerm: number;
+  captureStaleMinutes: number;
+  /** Injetado apenas durante a captura para contabilizar HTTP real. */
+  subrequestBudget?: SubrequestBudget;
   pageSize: number;
   rateLimitPerSecond: number;
   globalTimeout: number;
@@ -369,11 +377,15 @@ const DEFAULTS = {
   mercadappClientId: "",
   // Vazio = deriva o origin do baseUrl de cada rede; MERCADAPP_ORIGIN é override.
   mercadappOrigin: "",
-  searchLiveFallback: true,
+  searchLiveFallback: false,
   captureBatchSize: 1,
   captureRetentionDays: 45,
   captureMaxAttempts: 2,
-  captureMaxSubrequests: 40,
+  // Total conservador para o Worker Free (50 subrequests/invocação):
+  // inclui HTTP (retries/auth) + chamadas D1. No Paid pode subir via env.
+  captureMaxSubrequests: 42,
+  captureMaxProductsPerTerm: 6,
+  captureStaleMinutes: 30,
   pageSize: 50,
   rateLimitPerSecond: 2,
   globalTimeout: 20,
@@ -489,13 +501,35 @@ export function createConfig(env: Record<string, unknown> = {}): AppConfig {
         "CAPTURE_MAX_SUBREQUESTS",
         DEFAULTS.captureMaxSubrequests,
         12,
-        50,
+        1000,
+      ),
+    ),
+    captureMaxProductsPerTerm: Math.trunc(
+      envNumber(
+        env,
+        "CAPTURE_MAX_PRODUCTS_PER_TERM",
+        DEFAULTS.captureMaxProductsPerTerm,
+        1,
+        20,
+      ),
+    ),
+    captureStaleMinutes: Math.trunc(
+      envNumber(
+        env,
+        "CAPTURE_STALE_MINUTES",
+        DEFAULTS.captureStaleMinutes,
+        5,
+        720,
       ),
     ),
     pageSize: DEFAULTS.pageSize,
     rateLimitPerSecond: DEFAULTS.rateLimitPerSecond,
     globalTimeout: DEFAULTS.globalTimeout,
     upstreamRateLimiter: env.UPSTREAM_RATE_LIMITER as RateLimit | undefined,
+    subrequestBudget:
+      typeof env.subrequestBudget === "object" && env.subrequestBudget !== null
+        ? (env.subrequestBudget as SubrequestBudget)
+        : undefined,
   };
 }
 

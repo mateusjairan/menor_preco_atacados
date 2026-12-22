@@ -8,7 +8,7 @@
     "enabled": true
   },
   // Captura agendada de madrugada no horário de Fortaleza (UTC-3):
-  // 06:00–08:50 UTC = 03:00–05:50 em Fortaleza, ticks com folga para lotes.
+  // 06:00–08:50 UTC = 03:00–05:50 em Fortaleza, ticks suficientes para os lotes.
   "triggers": {
     "crons": ["*/10 6-8 * * *"]
   },
@@ -59,16 +59,21 @@
     "MATEUS_LATITUDE": "-3.7319",
     "MATEUS_LONGITUDE": "-38.5267",
     "MATEUS_MARKET_ID": "",
-    "SEARCH_LIVE_FALLBACK": "true",
+    "SEARCH_LIVE_FALLBACK": "false",
     "CAPTURE_BATCH_SIZE": "1",
     "CAPTURE_RETENTION_DAYS": "45",
     "CAPTURE_MAX_ATTEMPTS": "2",
-    "CAPTURE_MAX_SUBREQUESTS": "40"
+    "CAPTURE_MAX_SUBREQUESTS": "42",
+    "CAPTURE_MAX_PRODUCTS_PER_TERM": "6",
+    "CAPTURE_STALE_MINUTES": "30"
   },
   // `ratelimits` e `vars` não são herdados por ambientes nomeados.
   "env": {
     "staging": {
       "name": "radar-preco-ce-staging",
+      "triggers": {
+        "crons": []
+      },
       "ratelimits": [
         {
           "name": "RATE_LIMITER",
@@ -90,8 +95,8 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "radar-preco-ce-db",
-          "database_id": "271ebb03-3ea3-4a0d-9796-8c075a0ac386",
+          "database_name": "radar-preco-ce-staging-db",
+          "database_id": "a742b67c-09e6-469e-abf7-d7f6b4a88dfd",
           "migrations_dir": "migrations"
         }
       ],
@@ -106,11 +111,13 @@
         "MATEUS_LATITUDE": "-3.7319",
         "MATEUS_LONGITUDE": "-38.5267",
         "MATEUS_MARKET_ID": "",
-        "SEARCH_LIVE_FALLBACK": "true",
+        "SEARCH_LIVE_FALLBACK": "false",
         "CAPTURE_BATCH_SIZE": "1",
         "CAPTURE_RETENTION_DAYS": "45",
         "CAPTURE_MAX_ATTEMPTS": "2",
-        "CAPTURE_MAX_SUBREQUESTS": "40"
+        "CAPTURE_MAX_SUBREQUESTS": "42",
+        "CAPTURE_MAX_PRODUCTS_PER_TERM": "6",
+        "CAPTURE_STALE_MINUTES": "30"
       }
     }
   }

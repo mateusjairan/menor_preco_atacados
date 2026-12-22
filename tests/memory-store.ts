@@ -25,6 +25,7 @@ interface StoredRun extends CaptureRunRecord {
 
 interface StoredChain extends CaptureRunChainRecord {
   snapshot: BasketChainResult | null;
+  updatedAt?: string;
 }
 
 interface StoredProduct {
@@ -84,7 +85,31 @@ export class MemorySnapshotStore implements SnapshotStore {
     chains: ChainSeed[],
   ): Promise<CaptureRunRecord> {
     const existing = this.runs.find((run) => run.runDate === runDate);
-    if (existing) return { ...existing };
+    if (existing) {
+      const hasChains = this.chains.some(
+        (chain) => chain.runId === existing.id,
+      );
+      if (!hasChains && chains.length > 0) {
+        for (const chain of chains) {
+          this.chains.push({
+            id: this.nextChainId++,
+            runId: existing.id,
+            chainSlug: chain.slug,
+            chainName: chain.name,
+            city: chain.city,
+            marketName: chain.marketName,
+            status: "pending",
+            attempts: 0,
+            error: null,
+            elapsedMs: 0,
+            snapshot: null,
+          });
+        }
+        existing.totalChains = chains.length;
+        existing.updated_at = nowIso;
+      }
+      return { ...existing };
+    }
     const run: StoredRun = {
       id: this.nextRunId++,
       runDate,
@@ -131,6 +156,7 @@ export class MemorySnapshotStore implements SnapshotStore {
       chain.status = "running";
       chain.attempts += 1;
       chain.elapsedMs = 0;
+      chain.updatedAt = nowIso;
       claimed.push({ ...chain });
     }
     if (claimed.length > 0) {
@@ -198,6 +224,10 @@ export class MemorySnapshotStore implements SnapshotStore {
         previous.access !== product.access;
       if (!changed) {
         stats.unchanged += 1;
+        existing.product = {
+          ...existing.product,
+          collectedAt: product.collectedAt,
+        };
         return existing;
       }
       stats.updated += 1;
@@ -258,6 +288,7 @@ export class MemorySnapshotStore implements SnapshotStore {
       chain.error = result.error;
       chain.elapsedMs = Math.round(result.elapsedMs);
       chain.snapshot = { ...result };
+      chain.updatedAt = nowIso;
     }
     const run = this.findRun(runId);
     run.updated_at = nowIso;
@@ -271,6 +302,7 @@ export class MemorySnapshotStore implements SnapshotStore {
     nowIso: string,
     elapsedMs: number,
     attempts: number,
+    snapshot?: BasketChainResult,
   ): Promise<void> {
     const chain = this.chains.find(
       (entry) => entry.runId === runId && entry.chainSlug === chainSlug,
@@ -280,7 +312,36 @@ export class MemorySnapshotStore implements SnapshotStore {
     chain.attempts = Math.max(chain.attempts, attempts);
     chain.error = error;
     chain.elapsedMs = Math.round(elapsedMs);
+    chain.updatedAt = nowIso;
+    if (snapshot) chain.snapshot = { ...snapshot };
     this.findRun(runId).updated_at = nowIso;
+  }
+
+  async recoverStaleChains(
+    runId: number,
+    staleBeforeIso: string,
+    nowIso: string,
+    maxAttempts: number,
+  ): Promise<{ requeued: number; failed: number }> {
+    const result = { requeued: 0, failed: 0 };
+    for (const chain of this.chains) {
+      if (chain.runId !== runId || chain.status !== "running") continue;
+      if ((chain.updatedAt ?? nowIso) > staleBeforeIso) continue;
+      if (chain.attempts >= maxAttempts) {
+        chain.status = "error";
+        chain.error = chain.error ?? "captura interrompida (running stale)";
+        result.failed += 1;
+      } else {
+        chain.status = "pending";
+        chain.error = null;
+        result.requeued += 1;
+      }
+      chain.updatedAt = nowIso;
+    }
+    if (result.requeued + result.failed > 0) {
+      this.findRun(runId).updated_at = nowIso;
+    }
+    return result;
   }
 
   async finalizeRunIfComplete(
@@ -301,11 +362,27 @@ export class MemorySnapshotStore implements SnapshotStore {
     const error = chains.filter((entry) => entry.status === "error").length;
     run.chainsDone = done;
     run.chainsError = error;
+    run.updated_at = nowIso;
+    if (done === 0) {
+      if (run.status !== "completed") {
+        run.status = "failed";
+        run.lastError =
+          run.lastError ?? "nenhuma rede concluiu a captura com sucesso";
+      }
+      return { ...run };
+    }
     run.status = "completed";
     run.completedAt = run.completedAt ?? nowIso;
     run.publishedAt = run.publishedAt ?? nowIso;
-    run.updated_at = nowIso;
     return { ...run };
+  }
+
+  async getPendingCount(runId: number): Promise<number> {
+    return this.chains.filter(
+      (entry) =>
+        entry.runId === runId &&
+        (entry.status === "pending" || entry.status === "running"),
+    ).length;
   }
 
   async setRunStatus(
@@ -364,7 +441,12 @@ export class MemorySnapshotStore implements SnapshotStore {
       }
       for (const product of term.products) products.push({ ...product });
     }
-    return { captured: terms.length > 0, products, errors };
+    return {
+      captured: terms.length > 0,
+      capturedChains: [...new Set(terms.map((term) => term.chainSlug))],
+      products,
+      errors,
+    };
   }
 
   async getStatus(): Promise<SnapshotStoreStatus> {

@@ -1,5 +1,6 @@
 /** Cliente HTTP com fetch nativo, timeout por request, retry e rate limit. */
 
+import type { SubrequestBudget } from "./budget";
 import type { AppConfig } from "./config";
 import { log } from "./logger";
 import { sleep } from "./utils";
@@ -46,6 +47,7 @@ export class HttpClient implements HttpClientLike {
   private readonly backoff: number[];
   private readonly fetchImpl: typeof fetch;
   private readonly upstreamLimiter?: RateLimit;
+  private readonly subrequestBudget?: SubrequestBudget;
   private readonly activeControllers = new Set<AbortController>();
   private lastRequestAt: number | null = null;
   private closed = false;
@@ -62,6 +64,7 @@ export class HttpClient implements HttpClientLike {
     this.maxRetries = options.maxRetries ?? 2;
     this.backoff = options.backoff ?? [0.5, 1.5];
     this.upstreamLimiter = config.upstreamRateLimiter;
+    this.subrequestBudget = config.subrequestBudget;
     // No Workers, `fetch` precisa ser chamado com `this` = globalThis.
     this.fetchImpl = (options.fetchImpl ?? fetch).bind(globalThis);
     this.headers = {
@@ -125,6 +128,9 @@ export class HttpClient implements HttpClientLike {
     let attempts = 0;
 
     while (true) {
+      if (this.subrequestBudget && !this.subrequestBudget.consume(1)) {
+        throw new HttpError("orçamento de subrequests esgotado");
+      }
       await this.throttle();
       if (this.closed) throw new HttpError("cancelado");
 

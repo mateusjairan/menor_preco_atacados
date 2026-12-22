@@ -2,6 +2,7 @@
 
 import { type Context, Hono } from "hono";
 
+import { MONITORED_TERMS } from "../shared/terms";
 import type {
   ApiError,
   BasketResponse,
@@ -302,7 +303,7 @@ app.get("/api/search", async (c) => {
         );
         if (lookup.captured) {
           const snapshotCacheKey = JSON.stringify({
-            v: 5,
+            v: 6,
             kind: "search-snapshot",
             run: snapshot.runId,
             q: termKeyValue,
@@ -319,7 +320,13 @@ app.get("/api/search", async (c) => {
                 : config.cacheTtl;
             return searchJson(
               c,
-              { ...cachedSnapshot, cached: true },
+              {
+                ...cachedSnapshot,
+                term,
+                chains: included,
+                includeReverse,
+                cached: true,
+              },
               ttl,
               "HIT",
             );
@@ -331,6 +338,7 @@ app.get("/api/search", async (c) => {
             includeReverse,
             products: lookup.products,
             errors: lookup.errors,
+            capturedChains: lookup.capturedChains,
           });
           const ttl =
             payload.summary.errors > 0
@@ -351,7 +359,7 @@ app.get("/api/search", async (c) => {
     return c.json(
       errorResponse(
         "snapshot_unavailable",
-        "Termo não disponível no snapshot publicado e a busca ao vivo está desativada.",
+        `Termo não está na captura diária. Termos monitorados: ${MONITORED_TERMS.join(", ")}.`,
       ),
       503,
       { "Cache-Control": "no-store" },
@@ -359,9 +367,9 @@ app.get("/api/search", async (c) => {
   }
 
   const cacheKey = JSON.stringify({
-    v: 5,
+    v: 6,
     kind: "search-live",
-    q: term.toLowerCase(),
+    q: termKeyValue,
     chains: [...included].sort(),
     reverse: includeReverse,
     pages: maxPages,
@@ -377,6 +385,9 @@ app.get("/api/search", async (c) => {
       c,
       {
         ...cached,
+        term,
+        chains: included,
+        includeReverse,
         source: "live",
         capturedAt: null,
         snapshotRunId: null,
@@ -398,6 +409,9 @@ app.get("/api/search", async (c) => {
   );
   const payload: SearchResponse = {
     ...livePayload,
+    term,
+    chains: included,
+    includeReverse,
     source: "live",
     capturedAt: null,
     snapshotRunId: null,
@@ -448,6 +462,17 @@ app.get("/api/basket", async (c) => {
   }
   const city = cityValidation.city;
   const chainSlugs = requested.length > 0 ? requested : null;
+  const cacheKey = JSON.stringify({
+    v: 1,
+    kind: "basket-snapshot",
+    chains: chainSlugs ? [...new Set(chainSlugs)].sort() : null,
+    city: city ? normalizeName(city) : null,
+  });
+  const ttl = Math.min(30, config.cacheTtl);
+  const cachedBasket = (await cacheGet(cacheKey)) as BasketResponse | null;
+  if (cachedBasket !== null) {
+    return searchJson(c, { ...cachedBasket, cached: true }, ttl, "HIT");
+  }
 
   const store = getSnapshotStore(c.env);
   if (!store) {
@@ -506,8 +531,8 @@ app.get("/api/basket", async (c) => {
     chainSlugs,
     city,
   });
-  const ttl = Math.min(60, config.cacheTtl);
-  return searchJson(c, payload, ttl, "MISS");
+  await cachePut(cacheKey, payload, ttl);
+  return searchJson(c, { ...payload, cached: false }, ttl, "MISS");
 });
 
 app.get("/api/snapshot", async (c) => {

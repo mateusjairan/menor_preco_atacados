@@ -65,6 +65,7 @@ export function buildSearchResponseFromSnapshot(input: {
   includeReverse: boolean;
   products: Product[];
   errors: Record<string, string>;
+  capturedChains?: string[];
   generatedAt?: string;
 }): SearchResponse {
   const grouped = new Map<string, Product[]>();
@@ -73,11 +74,17 @@ export function buildSearchResponseFromSnapshot(input: {
     bucket.push(product);
     grouped.set(product.chainSlug, bucket);
   }
+  const captured =
+    input.capturedChains !== undefined
+      ? new Set(input.capturedChains)
+      : new Set(input.chains);
   const results: ChainResult[] = input.chains.map((slug) => ({
     chain: CHAINS_BY_SLUG.get(slug)?.name ?? slug,
     slug,
     products: grouped.get(slug) ?? [],
-    error: input.errors[slug] ?? null,
+    error: captured.has(slug)
+      ? (input.errors[slug] ?? null)
+      : "termo não capturado no snapshot",
     elapsedMs: 0,
   }));
   return buildSearchResponseFromResults({

@@ -75,8 +75,8 @@ pool com motivo em `/api/chains` e no seletor:
   `products`, `price_history`, `capture_terms`, `capture_term_products`), com
   upsert incremental e histórico de mudança de preço.
 - `/api/search` serve os termos monitorados do snapshot e usa fallback ao vivo
-  somente quando necessário (`SEARCH_LIVE_FALLBACK`, padrão `true`), informando
-  `source: "snapshot" | "live"`, `capturedAt` e `snapshotRunId`.
+  somente com opt-in explícito (`SEARCH_LIVE_FALLBACK=true`; padrão `false`),
+  informando `source: "snapshot" | "live"`, `capturedAt` e `snapshotRunId`.
 - Status operacional em `GET /api/snapshot`.
 - Filtros/ordenação na tabela e exportação CSV compatível com Excel BR.
 - Matching cross-chain por EAN e fuzzy, backfill de tamanho por EAN.
@@ -165,11 +165,13 @@ npx wrangler secret put MERCADAPP_CLIENT_ID
 | `VIPCOMMERCE_LOJA_KEY` | vazio | Chave pública de loja do VipCommerce |
 | `MERCADAPP_CLIENT_ID` | vazio | `client_id` público do Mercadapp/Merconnect |
 | `MERCADAPP_ORIGIN` | vazio | Override opcional de `Origin`/`Referer`; padrão derivado do `baseUrl` da rede |
-| `SEARCH_LIVE_FALLBACK` | `true` | Permite busca ao vivo para termos não capturados no snapshot |
+| `SEARCH_LIVE_FALLBACK` | `false` | Opt-in para busca ao vivo em termos não capturados no snapshot |
 | `CAPTURE_BATCH_SIZE` | `1` | Redes capturadas por tick de cron (1–2; 1 é o recomendado no Worker Free) |
 | `CAPTURE_RETENTION_DAYS` | `45` | Retenção de execuções antigas e histórico de preços (1–365 dias) |
 | `CAPTURE_MAX_ATTEMPTS` | `2` | Tentativas por rede na captura (1–4) |
-| `CAPTURE_MAX_SUBREQUESTS` | `40` | Orçamento de fetches de termos por rede/tick (inclui retries) |
+| `CAPTURE_MAX_SUBREQUESTS` | `42` | Orçamento **total** do tick: HTTP (inclui retries/auth/loja) + chamadas D1 |
+| `CAPTURE_MAX_PRODUCTS_PER_TERM` | `6` | Máximo de produtos persistidos por termo/rede (limita CPU e D1) |
+| `CAPTURE_STALE_MINUTES` | `30` | Recupera redes `running` sem atualização após N minutos no início do tick |
 
 ## Captura agendada e snapshots no D1
 
@@ -195,42 +197,61 @@ nunca derruba o Worker (erros viram log JSON).
 A cada tick:
 
 1. Calcula a data local de Fortaleza e encontra/cria a execução do dia em
-   `capture_runs` (chave única por data).
+   `capture_runs` (chave única por data; se a execução existente ficou sem
+   linhas em `capture_run_chains`, as redes são re-semeadas).
 2. Enfileira em `capture_run_chains` as redes implementadas e disponíveis
    (`searchableChains`: pula Tier C, redes sem chave e Tier B desligado).
-3. Reivindica um lote de `CAPTURE_BATCH_SIZE` redes pendentes (padrão **1**,
+3. Recupera redes `running` stale (`CAPTURE_STALE_MINUTES`, padrão 30): volta a
+   `pending` se ainda há tentativas, ou vira `error` ("captura interrompida")
+   quando `attempts >= CAPTURE_MAX_ATTEMPTS`.
+4. Reivindica um lote de `CAPTURE_BATCH_SIZE` redes pendentes (padrão **1**,
    máximo 2) com atualização condicional `pending -> running` (idempotente).
-4. Para cada rede, executa a coleta de **12 itens da cesta + 5 termos
+5. Para cada rede, executa a coleta de **12 itens da cesta + 5 termos
    monitorados** (`leite integral 1l`, `arroz 5kg`, `detergente`, `café 500g`,
-   `coca cola 2l`), com termos fallback e embalagens equivalentes; o orçamento
-   padrão é **40 fetches por rede** (`CAPTURE_MAX_SUBREQUESTS`).
-5. Em falha transitória (rede/429/5xx), o `HttpClient` já faz retry com backoff
-   exponencial + jitter e o pipeline repete apenas itens/termos faltantes com
-   backoff exponencial + jitter, até `CAPTURE_MAX_ATTEMPTS` (padrão 2).
-6. Persiste produtos/preços atuais (`products`) e histórico
-   (`price_history`) **somente quando há mudança**, e a associação de termos do
-   snapshot (`capture_terms`/`capture_term_products`).
-7. Quando todas as redes estão em `done`/`error`, finaliza a execução
-   (`status = completed`, `completed_at`/`published_at`). Execuções incompletas
-   não sobrescrevem o último snapshot publicado.
-8. Aplica retenção (`CAPTURE_RETENTION_DAYS`, padrão 45): remove execuções
+   `coca cola 2l`), com termos fallback e embalagens equivalentes, persistindo
+   no máximo `CAPTURE_MAX_PRODUCTS_PER_TERM=6` produtos por termo/rede. O
+   orçamento padrão é **42 subrequests no tick inteiro**
+   (`CAPTURE_MAX_SUBREQUESTS`), contando HTTP (incluindo retries internos,
+   auth/token/login e resolução de loja) + D1.
+6. Erro em um termo/item é isolado: os demais continuam. Em falha transitória
+   (rede/429/5xx), o `HttpClient` já faz retry com backoff exponencial + jitter
+   e o pipeline repete apenas itens/termos faltantes (inclusive termos extras
+   com erro) com backoff exponencial + jitter, até `CAPTURE_MAX_ATTEMPTS`
+   (padrão 2). Erro em termo extra não invalida a cesta completa: fica em
+   `capture_terms` e o snapshot da cesta continua publicável.
+7. Persiste produtos/preços atuais (`products`) e histórico (`price_history`) em
+   um único batch atômico por rede. Produto inalterado não reescreve preço nem
+   histórico, mas atualiza `collected_at`/`last_seen_at`; histórico novo só
+   quando o preço muda. A associação de termos fica em
+   `capture_terms`/`capture_term_products`.
+8. Quando todas as redes estão em `done`/`error`, finaliza a execução. Só
+   publica (`status = completed`) com ao menos uma rede `done`; se todas
+   falharem (ou não houver redes), vira `failed` e preserva o snapshot anterior.
+   Execuções incompletas não sobrescrevem o último snapshot publicado.
+9. Aplica retenção (`CAPTURE_RETENTION_DAYS`, padrão 45): remove execuções
    antigas (preservando o snapshot publicado mais recente) e histórico vencido.
 
-**Orçamento de subrequests (Worker Free = 50/invocação):** uma rede custa 17
-buscas primárias (12 cesta + 5 termos extras) + 1 token OAuth (Mercadapp,
-single-flight entre marcas) ou 1–2 chamadas de login/domínio (VipCommerce) ou
-1 resolução de loja (Mateus) + fallbacks/retries dentro do orçamento de 40
-fetches por rede. Com `CAPTURE_BATCH_SIZE=1` cabe com folga nos 50 subrequests
-do Free. Com 2 redes no mesmo tick o orçamento é dividido (20 fetches/rede) e
-pode pular termos extras; use lote 2 apenas com Workers Paid ou redes simples.
-Não há mais chamadas a catálogos por request de usuário em `/cesta`.
+**Orçamento real de subrequests:** o Workers **Free limita 50
+subrequests/invocação** e **10 ms de CPU/invocação**; o Workers **Paid** permite
+**10.000 subrequests/invocação** e mais CPU. O tick padrão usa orçamento total de
+**42**: a reserva de D1 é de 16 chamadas (execução/lote/gravação/status leem e
+gravam no máximo ~14–15) e o HTTP recebe no máximo 26. Cada tentativa HTTP
+conta, inclusive retries internos do `HttpClient` e chamadas de
+auth/token/login/resolução de loja; não é possível prometer “folga” para
+capturar todas as 13 redes/retries no Free. Quando o orçamento acaba, os termos
+restantes ficam como erro/ausentes e a rede pode ficar parcial. Para captura
+completa com retries e lote 2, recomenda-se **Workers Paid** e subir
+`CAPTURE_MAX_SUBREQUESTS` (até 1000 pelo clamp; o limite Paid é 10.000). O cron
+tem 18 ticks entre 03:00 e 05:50 (Fortaleza), então cada rede pode ser
+capturada em um tick próprio. Não há mais chamadas a catálogos por request de
+usuário em `/cesta`.
 
 ### Migrações e scripts
 
 ```bash
 npm run db:migrate          # wrangler d1 migrations apply radar-preco-ce-db --local
 npm run db:migrate:remote   # produção (aplicar pelo coordenador/dono)
-npm run db:migrate:staging  # ambiente staging
+npm run db:migrate:staging  # D1 separado de staging (radar-preco-ce-staging-db)
 ```
 
 Schema em [`migrations/0001_snapshot_pipeline.sql`](migrations/0001_snapshot_pipeline.sql):
@@ -242,19 +263,25 @@ execução), `capture_terms` e `capture_term_products` (termos monitorados).
 ### Leitura da API
 
 - **`GET /api/basket`** lê **somente** o snapshot concluído mais recente no D1:
-  nenhum adapter ou `fetch` externo é chamado. Aplica os mesmos filtros de
-  `chains` e `city`, recalcula ranking/parciais/economia a partir das redes
-  persistidas e devolve `source: "snapshot"`, `capturedAt`, `snapshotRunId` e
-  `quantityRule` (com `generatedAt` determinístico igual ao `publishedAt` do
-  snapshot, preservando `ETag`/`304`). Sem DB ou sem snapshot publicado responde
+  nenhum adapter ou `fetch` externo é chamado. Em cache miss faz **2 consultas
+  D1** (execução publicada + redes do snapshot); um cache curto de 30s por
+  filtros/cidade (`min(30, CACHE_TTL)`) responde HIT com 0 consultas D1. Aplica
+  os mesmos filtros de `chains` e `city`, recalcula ranking/parciais/economia a
+  partir das redes persistidas e devolve `source: "snapshot"`, `capturedAt`,
+  `snapshotRunId` e `quantityRule` (com `generatedAt` determinístico igual ao
+  `publishedAt` do snapshot, preservando `ETag`/`304`). A UI `/cesta` usa
+  timeout de 15s. Sem DB ou sem snapshot publicado responde
   `503 snapshot_unavailable` com mensagem clara.
 - **`GET /api/search`** procura o termo normalizado (`normalizeName`) entre os
   termos monitorados do snapshot. Se encontrado, monta a resposta (ranking,
   produtos, insights) a partir dos produtos persistidos com
-  `source: "snapshot"` e `capturedAt`. Se o termo não foi capturado, usa a
-  busca ao vivo atrás de `SEARCH_LIVE_FALLBACK` (padrão `true`) e marca
-  `source: "live"`, `capturedAt: null`; com o fallback desligado responde
-  `503 snapshot_unavailable`.
+  `source: "snapshot"` e `capturedAt`; rede sem linha em `capture_terms` para o
+  termo aparece com erro explícito (`termo não capturado no snapshot`), nunca
+  com zero/null silencioso. O cache devolve o `term` da requisição atual e usa
+  chave normalizada. Se o termo não foi capturado, usa a busca ao vivo somente
+  com `SEARCH_LIVE_FALLBACK=true` (opt-in; padrão `false`) e marca
+  `source: "live"`, `capturedAt: null`; sem opt-in responde
+  `503 snapshot_unavailable` listando os termos monitorados.
 - **`GET /api/snapshot`** expõe o estado operacional (sem dados sensíveis):
   `databaseAvailable`, `available`, `snapshotRunId`, `runDate`, `capturedAt`,
   `publishedAt`, `lastRun` (status, iniciada/concluída, total/concluídas/erro/
@@ -264,8 +291,9 @@ execução), `capture_terms` e `capture_term_products` (termos monitorados).
   `mercappClientIdConfigured`/`mercappKeyConfigured`).
 
 Quem lê snapshot não paga o custo de catálogo: o custo de subrequests fica
-concentrado no cron (1 rede/tick) e o `/api/basket` responde rápido mesmo no
-Worker Free para todas as redes e filtros em uma única chamada.
+concentrado no cron (1 rede/tick, orçamento real de 42 por invocação) e o
+`/api/basket` responde rápido mesmo no Worker Free para todas as redes e filtros
+em uma única chamada (2 consultas D1 no miss, 0 no HIT do cache curto).
 
 ## Deploy na Cloudflare
 
@@ -299,8 +327,11 @@ O `wrangler.jsonc` já configura:
 - Worker `radar-preco-ce` em `src/index.ts` (fetch + scheduled);
 - assets estáticos em `dist/`;
 - fallback de SPA para rotas do cliente;
-- binding D1 `DB` para `radar-preco-ce-db` (também no staging, mesmo ID);
-- Cron Trigger de madrugada `*/10 6-8 * * *`;
+- binding D1 `DB` de produção para `radar-preco-ce-db`; staging usa o D1
+  separado `radar-preco-ce-staging-db`
+  (`a742b67c-09e6-469e-abf7-d7f6b4a88dfd`);
+- Cron Trigger de madrugada `*/10 6-8 * * *` só em produção (staging com
+  `triggers.crons: []`, sem captura automática);
 - bindings `RATE_LIMITER` e `UPSTREAM_RATE_LIMITER`;
 - variáveis públicas em `vars`.
 
@@ -416,22 +447,28 @@ legacy-python/               versão Python/Streamlit preservada
 
 - **Requisições de usuário:** `/api/basket` e `/api/search` (snapshot) leem o
   D1 — não chamam catálogos. `/cesta` faz uma única chamada para todas as redes
-  e filtros, com cache de resposta curto e ETag/304; não há mais lotes no
-  navegador.
-- **Busca ao vivo (fallback):** só roda para termos não capturados quando
-  `SEARCH_LIVE_FALLBACK=true`; respeita `HTTP_TIMEOUT`, throttle de 2 req/s por
-  rede, `UPSTREAM_RATE_LIMITER` e retries exponenciais com jitter.
-- **Cron:** 1 rede/tick custa 17 buscas primárias + token/login/resolução de
-  loja (1–3) + fallbacks/retries dentro de `CAPTURE_MAX_SUBREQUESTS=40`,
-  cabendo no limite de **50 subrequests/invocação do Workers Free** (Paid:
-  1000). O cron tem 18 ticks entre 03:00 e 05:50 (Fortaleza), suficientes para
-  as 13 redes com folga. `CAPTURE_BATCH_SIZE=2` divide o orçamento por rede e
-  é recomendado apenas no Paid.
+  e filtros, com cache curto (30s para a cesta) e ETag/304; não há mais lotes no
+  navegador. `/api/basket` faz 2 consultas D1 no cache miss e 0 no HIT.
+- **Busca ao vivo (fallback):** desligada por padrão e só roda para termos não
+  capturados com `SEARCH_LIVE_FALLBACK=true`; respeita `HTTP_TIMEOUT`, throttle
+  de 2 req/s por rede, `UPSTREAM_RATE_LIMITER` e retries exponenciais com
+  jitter.
+- **Cron:** 1 rede/tick tem 17 buscas primárias + token/login/resolução de loja
+  (1–3) + fallbacks/retries, tudo contabilizado no orçamento total de
+  `CAPTURE_MAX_SUBREQUESTS=42` (HTTP + chamadas D1) por invocação. O Workers
+  **Free** limita **50 subrequests/invocação** e **10 ms de CPU/invocação**; o
+  **Paid** permite **10.000 subrequests/invocação**. O orçamento deixa margem
+  de 8 sob 50, mas não garante captura completa no Free em redes com falhas;
+  para captura completa com retries/lote 2, use Workers Paid e suba o orçamento.
+  O cron tem 18 ticks entre 03:00 e 05:50 (Fortaleza), suficientes para as 13
+  redes em ticks separados. `CAPTURE_BATCH_SIZE=2` divide o orçamento por rede
+  e é recomendado apenas no Paid.
 - **Rate limit de entrada:** 60 unidades/min por cliente/localização;
   `/api/search` custa 5, `/api/basket` custa 10 e rotas baratas custam 1.
   Acima disso `429` com `Retry-After`.
 - **Cache:** busca/snapshot ficam em cache por `CACHE_TTL=300s` (erros por até
-  60s); respostas snapshot são versionadas por `snapshotRunId`.
+  60s; `/api/basket` usa TTL curto de até 30s); respostas snapshot são
+  versionadas por `snapshotRunId`.
 - **Mercadapp:** um token OAuth por isolate/client_id (single-flight entre as
   8 marcas), sem persistir token; Origin/Referer derivado do `baseUrl` de cada
   marca.
@@ -466,8 +503,14 @@ O CI roda Node 22, Biome, typecheck, cobertura, build e smoke. Thresholds:
   com botão de tentar novamente.
 - O catálogo online varia por rede/loja; itens ausentes ficam como `partial`
   com `total: null` e nunca entram como zero.
-- Termos não monitorados em `/api/search` usam fallback ao vivo (se habilitado);
-  com `SEARCH_LIVE_FALLBACK=false` retornam `503 snapshot_unavailable`.
+- Termos não monitorados em `/api/search` usam fallback ao vivo somente com
+  `SEARCH_LIVE_FALLBACK=true`; no padrão `false` retornam
+  `503 snapshot_unavailable` listando os termos monitorados.
+- No Workers Free (50 subrequests e 10 ms de CPU por invocação), a captura pode
+  esgotar o orçamento de 42 e deixar termos como erro/ausentes; o snapshot
+  publicado continua válido e as redes seguem nos próximos ticks. Para captura
+  completa com retries e lote 2, recomenda-se Workers Paid (10.000
+  subrequests/invocação e CPU maior).
 - Tier B é experimental e vem habilitado por padrão; pode ser desligado com
   `ENABLE_REVERSE_API=false`.
 - Pinheiro e Diniz dependem de `VIPCOMMERCE_LOJA_KEY`; as 8 redes Mercadapp

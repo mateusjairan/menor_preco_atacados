@@ -20,8 +20,8 @@
 | Dependências de runtime | 4 (`hono`, `fuzzball`, `react`, `react-dom`) |
 | Banco | Cloudflare D1 `radar-preco-ce-db` (snapshots, produtos, histórico, execuções) |
 | Automação | Cron `*/10 6-8 * * *` (03:00–05:50 em Fortaleza) |
-| Testes | 311 testes em 23 arquivos |
-| Cobertura global | ~81% statements / ~69% branches / ~84,5% lines (thresholds: 75/65/70/80) |
+| Testes | 327 testes em 23 arquivos |
+| Cobertura global | ~81% statements / ~70% branches / ~84,8% lines (thresholds: 75/65/70/80) |
 | Banco de dados / migrações | D1, migração `0001_snapshot_pipeline.sql` |
 | Infraestrutura | Cloudflare Workers + Static Assets + D1 + Cache API + Rate Limit |
 
@@ -131,19 +131,19 @@ seed diário do pipeline; custo baixo.
 
 ### 4.2 Lógica interna
 
-1. **Pipeline de captura (`capture.ts`, 566 linhas):** execução diária no D1, claim de lote, 12 itens da cesta + 5 termos monitorados, orçamento de fetches, retries com backoff exponencial + jitter, erro isolado por rede, publicação só ao completar, retenção.
-2. **Store D1 (`snapshot-store.ts`, 952 linhas):** SQL + upsert incremental, histórico `price_history` só em mudança, idempotência por run+rede/produto, filtros/listagem de termos. Cobertura por fake D1 offline; validar SQL localmente com `npm run db:migrate`.
+1. **Pipeline de captura (`capture.ts`):** execução diária no D1, recuperação de redes `running` stale, claim de lote, 12 itens da cesta + 5 termos monitorados, orçamento real de subrequests (HTTP + retries/auth + D1), limite de produtos por termo, retries com backoff exponencial + jitter, erro isolado por termo/rede, publicação só com ao menos uma rede `done` (execução toda em erro vira `failed` e preserva o snapshot anterior), gravação em batch atômico e retenção.
+2. **Store D1 (`snapshot-store.ts`):** SQL + upsert incremental em batch único, produto inalterado só atualiza `collected_at`/`last_seen_at`, histórico `price_history` só em mudança, idempotência por run+rede/produto, `markChainError` preserva snapshot parcial/erro, recuperação stale, filtros/listagem de termos. Cobertura por fake D1 offline; validar SQL localmente com `npm run db:migrate`.
 3. **Parser de embalagens (`units.ts`, 470 linhas):** regexes de tamanho, multipacks, dúzia/dz e múltiplos, `COM N`/`C10`, pão por `KG`.
 4. **Cesta (`basket.ts`, 688 linhas):** 12 itens, equivalência de embalagem pelo preço por unidade-base, fallback limitado, ranking só de cestas completas; leitura de snapshot em `snapshot-service.ts`.
 5. **Matching fuzzy (`matching.ts`):** `fuzzball` com thresholds 85/60.
-6. **Cache e single-flight:** cache de snapshot/busca por 5 min (erros 60s), single-flight de busca e do token OAuth Mercadapp.
+6. **Cache e single-flight:** cache de snapshot/busca por 5 min (erros 60s; `/api/basket` até 30s), single-flight de busca e do token OAuth Mercadapp.
 
 ### 4.3 Operação e configuração
 
 1. **`CONTACT_EMAIL` ainda é placeholder** (`contato@seudominio.com.br`) no `wrangler.jsonc`.
 2. **`MATEUS_MARKET_ID` vazio** faz o adapter resolver a loja em runtime (1 chamada extra por captura/busca).
 3. **Secrets atuais:** `VIPCOMMERCE_LOJA_KEY` (Pinheiro/Diniz) e `MERCADAPP_CLIENT_ID` (8 redes Mercadapp). Sem a chave a rede fica fora da captura/busca.
-4. **Config de captura:** `CAPTURE_BATCH_SIZE` (padrão 1, máx 2), `CAPTURE_MAX_SUBREQUESTS` (40), `CAPTURE_MAX_ATTEMPTS` (2), `CAPTURE_RETENTION_DAYS` (45), `SEARCH_LIVE_FALLBACK` (true), `BASKET_TIMEOUT` (25s).
+4. **Config de captura:** `CAPTURE_BATCH_SIZE` (padrão 1, máx 2), `CAPTURE_MAX_SUBREQUESTS` (42 total: HTTP + D1), `CAPTURE_MAX_PRODUCTS_PER_TERM` (6), `CAPTURE_STALE_MINUTES` (30), `CAPTURE_MAX_ATTEMPTS` (2), `CAPTURE_RETENTION_DAYS` (45), `SEARCH_LIVE_FALLBACK` (false; opt-in), `BASKET_TIMEOUT` (25s). Staging usa D1 separado e cron desligado.
 5. **Uma flag global (`ENABLE_REVERSE_API`)** desliga todas as fontes regionais; não existem flags por plataforma.
 6. **Migrações D1:** novas migrações em `migrations/`; aplicar local com `npm run db:migrate` e remoto pelo coordenador/dono com `npm run db:migrate:remote`.
 7. **Snapshot vazio:** após deploy inicial ou se o cron não rodar, `/api/basket` retorna `503 snapshot_unavailable` até a primeira execução `completed`.
@@ -159,7 +159,7 @@ seed diário do pipeline; custo baixo.
 |---|---|---|
 | Requisições ao Worker | 100.000/dia | 10 milhões/mês inclusos; US$ 0,30/milhão extra |
 | CPU | 10 ms por invocação | 30 milhões ms/mês inclusos; US$ 0,02/milhão ms extra |
-| Subrequests por invocação | **50** | **1.000** |
+| Subrequests por invocação | **50** | **10.000** |
 | Cron Triggers | Incluídos | Incluídos |
 | D1 | Franquia diária de leituras/escritas e 5 GB de storage | Storage/leituras/escritas ampliados no plano pago |
 | Assets estáticos | Gratuitos e ilimitados | Gratuitos e ilimitados |
@@ -171,20 +171,27 @@ Observações:
 
 - Assets são servidos diretamente pelo binding; com `run_worker_first` seletivo
   (`["/api", "/api/*"]`), apenas a API/scheduled invocam o Worker.
-- Subrequests contam contra o limite por invocação (50 Free / 1000 Paid) e
-  somam latência; a captura foi desenhada para 1 rede/tick com orçamento 40.
-- O D1 guarda apenas o catálogo/preços (dezenas de produtos por rede/dia e
+- Subrequests contam contra o limite por invocação (**50 Free / 10.000 Paid**)
+  e somam latência. O orçamento padrão do tick é **42**, contabilizando HTTP
+  (retries internos, auth/token/login e resolução de loja) **e** chamadas D1:
+  reserva 16 para D1 e no máximo 26 para HTTP, com margem de 8 sob 50. Isso não
+  garante captura completa no Free em redes com falhas; para captura completa
+  com retries/lote 2, recomenda-se Paid e subir `CAPTURE_MAX_SUBREQUESTS`.
+- O D1 guarda apenas o catálogo/preços (até 6 produtos por termo/rede/dia e
   histórico incremental); o volume é pequeno para a franquia mesmo no Free.
-- O plano Free tem limite de **10 ms de CPU por invocação**; parsing de cesta e
-  busca podem se aproximar disso. Para produção, o Paid (US$ 5/mês) é o mais
-  confortável, mas `/cesta` e `/api/basket` lendo snapshot cabem no Free.
+- O plano Free tem limite de **10 ms de CPU por invocação**; parsing de cesta,
+  matching e a captura (agora com menos produtos por termo, batch único e menos
+  chamadas D1) podem se aproximar disso. Para produção e para captura completa,
+  o Paid (US$ 5/mês) é o mais confortável; `/cesta` e `/api/basket` lendo
+  snapshot devem caber no Free, mas o risco de CPU existe e deve ser monitorado.
 
 ### 5.2 Cenários de tráfego
 
 Premissas:
 
 - Assets servidos diretamente e gratuitos; apenas API/scheduled invocam o Worker.
-- `/api/basket` lê snapshot (1 request por carga de `/cesta`, sem upstream).
+- `/api/basket` lê snapshot (1 request por carga de `/cesta`, sem upstream;
+  2 consultas D1 no cache miss e 0 no HIT do cache curto de 30s).
 - O cron roda 18 vezes por dia (03:00–05:50 Fortaleza), ~13 execuções de rede
   por dia com batch 1 (+ folga/retries).
 - Logs: ~0,5 KB por evento; ~15 `chain_search` por busca ao vivo e ~2–3 logs
@@ -221,26 +228,35 @@ Configuração atual:
 
 ### 5.4 Custo específico do pipeline (`/api/basket` + cron)
 
-- **Leitura (`/api/basket`):** 1 chamada ao D1 por request de usuário (sem
-  adapters/fetch externo); `/cesta` faz uma única chamada para todas as redes e
-  filtros. Cache de resposta/ETag e rate limit de 10 unidades por request
-  continuam protegendo a rota. Não há mais lotes de 3 redes no navegador.
+- **Leitura (`/api/basket`):** 2 consultas ao D1 no cache miss (execução
+  publicada + redes do snapshot) e 0 no HIT do cache curto de 30s por
+  filtros/cidade, sem adapters/fetch externo; `/cesta` faz uma única chamada
+  para todas as redes e filtros com timeout de 15s. Cache de resposta/ETag e
+  rate limit de 10 unidades por request continuam protegendo a rota. Não há mais
+  lotes de 3 redes no navegador.
 - **Captura (cron):** cada rede executa 12 itens da cesta + 5 termos monitorados
   = 17 buscas primárias; mais 1–3 chamadas de token/login/resolução de loja e
-  fallbacks/retries limitados por `CAPTURE_MAX_SUBREQUESTS=40`. Com
-  `CAPTURE_BATCH_SIZE=1` (padrão) o tick cabe no limite de **50 subrequests**
-  do Free; no Paid (1000) é possível usar lote 2 (orçamento dividido em 20
-  fetches/rede) ou mais folga. O cron tem 18 ticks/dia para 13 redes.
-- **Retries:** `HttpClient` faz backoff exponencial + jitter em 429/5xx; o
-  pipeline repete itens/termos faltantes até `CAPTURE_MAX_ATTEMPTS=2`, com
-  backoff exponencial + jitter e sem derrubar as outras redes.
-- **Incremental/retenção:** `products` só é atualizado quando algo muda;
+  fallbacks/retries, tudo dentro do orçamento total de
+  `CAPTURE_MAX_SUBREQUESTS=42` (HTTP + chamadas D1) por invocação. O Workers
+  Free limita **50 subrequests** e **10 ms de CPU** por invocação; o Paid permite
+  **10.000 subrequests**. Com `CAPTURE_BATCH_SIZE=1` (padrão) o tick fica abaixo
+  de 50, mas não há garantia de captura completa no Free; no Paid é possível
+  usar lote 2 e/ou subir o orçamento. O cron tem 18 ticks/dia para 13 redes.
+- **Retries:** `HttpClient` faz backoff exponencial + jitter em 429/5xx e cada
+  tentativa consome o orçamento; o pipeline repete itens/termos faltantes
+  (inclusive termos extras com erro) até `CAPTURE_MAX_ATTEMPTS=2`, com backoff
+  exponencial + jitter e sem derrubar as outras redes/termos.
+- **Incremental/retenção:** `products` atualiza `collected_at`/`last_seen_at`
+  mesmo quando o preço não muda, mas sem reescrever preço/histórico;
   `price_history` grava apenas novas entradas por mudança de preço/preço de
-  lista/unidade; execuções e histórico acima de `CAPTURE_RETENTION_DAYS=45` são
-  removidos preservando o snapshot mais recente. Isso mantém o D1 pequeno.
+  lista/unidade; a gravação da rede é um único batch atômico; execuções e
+  histórico acima de `CAPTURE_RETENTION_DAYS=45` são removidos preservando o
+  snapshot mais recente. Isso mantém o D1 pequeno.
 - **Disponibilidade:** snapshot só é publicado quando a execução diária termina
-  todas as redes (`done`/`error`); execuções incompletas não sobrescrevem o
-  anterior. Sem snapshot/DB a API responde `503 snapshot_unavailable`.
+  todas as redes (`done`/`error`) e há ao menos uma rede `done`; execução toda
+  em erro vira `failed` e preserva o snapshot anterior. Execuções incompletas
+  não sobrescrevem o anterior. Redes `running` stale são recuperadas no início
+  do tick. Sem snapshot/DB a API responde `503 snapshot_unavailable`.
 
 ---
 
@@ -338,7 +354,7 @@ pela CPU e por lote maior) e domínio opcional.
 
 1. **Orçamento de manutenção:** reservar **10 h/mês** e **1 dia por trimestre** para validação ao vivo das fontes/snapshot.
 2. **Prioridade:** aplicação da migração, cron saudável e monitoramento de `/api/snapshot` antes de novas features.
-3. **Custo operacional:** Workers Paid (US$ 5/mês) é confortável para CPU/lote 2, mas `/cesta` lendo snapshot cabe no Free com 1 rede/tick.
+3. **Custo operacional:** Workers Paid (US$ 5/mês, 10.000 subrequests/invocação e mais CPU) é recomendado para captura completa com retries/lote 2; `/cesta` lendo snapshot deve caber no Free, mas o limite de 10 ms de CPU é um risco a monitorar.
 4. **Decisão de portfólio:** manter VTEX Atacadão + Mercadapp (8 redes, 1 adapter) + R Center + Mateus + VipCommerce (Pinheiro/Diniz), conforme uso real.
 5. **Se o orçamento for zero:** desligar `ENABLE_REVERSE_API` e operar apenas com Atacadão; o snapshot diário continua funcionando com 1 rede/tick.
 

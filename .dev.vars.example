@@ -1,7 +1,8 @@
 # Copie para .dev.vars (não versionado) e preencha o que precisar.
 # Em produção, use `wrangler secret put` para VIPCOMMERCE_LOJA_KEY e MERCADAPP_CLIENT_ID.
 # Aplique as migrações no D1 local com `npm run db:migrate`.
-# Captura agendada: 1 rede/tick por padrão (17 buscas + login/fallback <= 40 fetches).
+# Captura agendada: 1 rede/tick por padrão. Orçamento TOTAL de 42 subrequests
+# por invocação (HTTP + retries/auth + D1), com margem para o limite de 50 do Worker Free.
 ENABLE_REVERSE_API=true
 # Em dev/testes sem o binding RATE_LIMITER, usa a janela fixa em memória.
 RATE_LIMIT_ENABLED=true
@@ -30,9 +31,15 @@ MERCADAPP_CLIENT_ID=
 MERCADAPP_ORIGIN=
 
 # Busca: fallback ao vivo apenas para termos não capturados no snapshot.
-SEARCH_LIVE_FALLBACK=true
+# Desligado por padrão; habilite explicitamente se quiser busca ao vivo.
+SEARCH_LIVE_FALLBACK=false
 # Pipeline de captura agendada (D1):
 CAPTURE_BATCH_SIZE=1
 CAPTURE_RETENTION_DAYS=45
 CAPTURE_MAX_ATTEMPTS=2
-CAPTURE_MAX_SUBREQUESTS=40
+# Orçamento total do tick: HTTP (inclui retries/auth/loja) + D1.
+CAPTURE_MAX_SUBREQUESTS=42
+# Máximo de produtos persistidos por termo/rede (reduz CPU e escrita no D1).
+CAPTURE_MAX_PRODUCTS_PER_TERM=6
+# Redes `running` sem atualização há N minutos são recuperadas no início do tick.
+CAPTURE_STALE_MINUTES=30

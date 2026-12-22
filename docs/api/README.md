@@ -4,9 +4,11 @@ Status de cada fonte. Atualize ao descobrir/validar um endpoint.
 **Nunca** registre token, cookie ou chave neste arquivo.
 
 > Runtime atual: Cloudflare Workers + `fetch` nativo. O escopo é o Ceará;
-> veja `src/config.ts` para a lista de redes. A rota `/api/basket` combina os
-> adapters para comparar a cesta básica (12 itens na quantidade-alvo pelo preço
-> por unidade-base, aceitando embalagens equivalentes).
+> veja `src/config.ts` para a lista de redes. A rota `/api/basket` lê apenas o
+> snapshot publicado no D1 para comparar a cesta básica (12 itens na
+> quantidade-alvo pelo preço por unidade-base, aceitando embalagens
+> equivalentes); os adapters são usados somente pela captura agendada (e pela
+> busca ao vivo quando `SEARCH_LIVE_FALLBACK=true`).
 
 ## Legenda
 
@@ -149,8 +151,11 @@ outubro/2026 e não é incluído no projeto.
 As coletas são agendadas (cron de madrugada em Fortaleza) e persistidas no D1
 (`capture_runs`, `capture_run_chains`, `products`, `price_history`,
 `capture_terms`, `capture_term_products`). `/api/basket` e `/api/search`
-(termos monitorados) leem o snapshot publicado sem chamar catálogos externos;
-detalhes em `README.md` e `docs/deploy/cloudflare.md`.
+(termos monitorados) leem o snapshot publicado sem chamar catálogos externos:
+`/api/basket` faz 2 consultas D1 no cache miss e 0 no HIT do cache curto de
+30s. `/api/search` fora dos termos monitorados só usa busca ao vivo com
+`SEARCH_LIVE_FALLBACK=true` (padrão `false`). Detalhes em `README.md` e
+`docs/deploy/cloudflare.md`.
 
 ### Nota sobre o runtime da Cloudflare
 
