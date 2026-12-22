@@ -101,6 +101,7 @@ describe("renderização da SPA", () => {
     expect(html).toContain("Composição da cesta");
     expect(html).toContain("Arroz");
     expect(html).toContain("5 kg");
+    expect(html).toContain("embalagens equivalentes");
     expect(html).toContain("Leite integral");
     expect(html).toContain("Manteiga");
     expect(html).toContain("200 g");
@@ -111,6 +112,8 @@ describe("renderização da SPA", () => {
   it("renderiza o dashboard da cesta com melhor rede, ranking e parciais", () => {
     const basketData: BasketResponse = {
       generatedAt: "2026-01-01T00:00:00.000Z",
+      quantityRule:
+        "Cada item representa a quantidade-alvo pelo preço por unidade-base.",
       city: null,
       chains: ["saoluiz", "superlagoa"],
       composition: [
@@ -141,6 +144,14 @@ describe("renderização da SPA", () => {
               targetUnit: "kg",
               sizeLabel: "5 kg",
               price: 24.9,
+              packagePrice: 4.98,
+              packageSize: 1,
+              packageUnit: "kg",
+              packageLabel: "1 kg",
+              quantity: 5,
+              packagesLabel: "5 × 1 kg",
+              unitPrice: 4.98,
+              equivalent: true,
               url: "https://example.test/arroz",
               product: {
                 chain: "São Luiz",
@@ -245,6 +256,11 @@ describe("renderização da SPA", () => {
     expect(html).toContain("Moranguinho");
     expect(html).toContain("Pão (500 g)");
     expect(html).toContain("https://example.test/arroz");
+    expect(html).toContain("equivale a 5 × 1 kg");
+    expect(html).toContain("R$ 4,98/kg");
+    expect(html).toContain(
+      "Cada item representa a quantidade-alvo pelo preço por unidade-base.",
+    );
   });
 
   it("renderiza aviso quando nenhuma rede completa a cesta", () => {
@@ -252,6 +268,7 @@ describe("renderização da SPA", () => {
       createElement(BasketDashboard, {
         data: {
           generatedAt: "2026-01-01T00:00:00.000Z",
+          quantityRule: "regra",
           city: null,
           chains: [],
           composition: [],

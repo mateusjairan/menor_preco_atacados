@@ -11,7 +11,9 @@ GET https://api.ibecom.com.br/api_ecommerce/v5/search?search={termo}&page=1&N=50
 ```
 
 - **Auth:** nenhuma. O header `X-IB-Store-Id` identifica a loja e exige o
-  ObjectId de 24 caracteres, configurado em `ChainConfig.storeId`.
+  ObjectId de 24 caracteres, configurado em `ChainConfig.storeId`. O adapter
+  também envia `Origin`/`Referer` derivados do `baseUrl` da vitrine, como o
+  front-end público.
 - **Fallback:** sem `storeId`, o adapter tenta `/api_ecommerce/v5/stores` por
   `subdomain` e depois por `custom_domain`.
 - **Paginação:** `page` começa em 1; `N` é o tamanho da página; o loop para por
@@ -50,10 +52,21 @@ O listing não traz EAN; o tamanho vem do parser de nomes.
 ## Status e riscos
 
 - **StoreIds validados** no reconhecimento para as três lojas do R Center.
-- **Egress:** a API `api.ibecom.com.br` é protegida por Cloudflare e pode
-  responder `429`/`error code 1015` ou `403` dependendo do egress local. No
-  teste local da cesta o R Center falhou isolado com `HTTP 403`, sem derrubar
-  as outras redes.
+- **Investigação do HTTP 403 (22/12/2026):** testado ao vivo com o storeId da
+  Messejana (`6997527b384557fd9a27d83a`) e variações de `User-Agent`,
+  `Origin`/`Referer`, `Accept` e header em minúsculas. A resposta é HTML do
+  Cloudflare, não JSON da API: ora challenge (`cf-mitigated: challenge`,
+  “Just a moment…”), ora bloqueio (`403`, “Sorry, you have been blocked”),
+  também no domínio da vitrine `messejana.rcentersupermercado.com.br`. Em uma
+  chamada intermediária o mesmo request retornou `200`, confirmando que o
+  bloqueio é **intermitente por egress/IP** e não falta de storeId ou base
+  errada; `curl` também recebeu `403` e o teste de busca do reconhecimento
+  funcionou em outro momento.
+- **Tratamento:** o adapter passou a enviar `Origin`/`Referer` da vitrine; se
+  o Cloudflare responder challenge/403, o `HttpClient` converte em
+  `Instabuy: acesso bloqueado (HTTP 403)` e a falha fica isolada na rede, sem
+  derrubar as demais. Não há tentativa de resolver challenge, captcha ou
+  impersonation TLS.
 - Se a plataforma bloquear de forma consistente, mantenha a fonte isolada ou
   desligada (`ENABLE_REVERSE_API=false`) em vez de contornar a proteção.
 - Revisar ToS antes de uso público; uso anônimo e somente leitura.

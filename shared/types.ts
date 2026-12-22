@@ -151,6 +151,8 @@ export interface BasketItemSpec {
   requiredTokens: string[][];
   /** Tokens que descartam o produto (ex.: "farinha arroz" para arroz). */
   excludedTokens: string[];
+  /** Termos alternativos usados somente quando o termo principal não casa. */
+  fallbackTerms?: string[];
 }
 
 export interface BasketItemMatch {
@@ -160,7 +162,20 @@ export interface BasketItemMatch {
   targetUnit: PackageUnit;
   sizeLabel: string;
   product: Product;
+  /** Custo do item na quantidade-alvo (embalagem exata ou equivalente). */
   price: number;
+  /** Preço da embalagem escolhida no catálogo. */
+  packagePrice: number;
+  packageSize: number;
+  packageUnit: PackageUnit;
+  packageLabel: string;
+  /** Quantidade de embalagens equivalente à quantidade-alvo (pode ser fracionária). */
+  quantity: number;
+  /** Ex.: "5 × 1 kg" ou "0,4 × 500 g". */
+  packagesLabel: string;
+  unitPrice: number;
+  /** True quando a embalagem escolhida difere do alvo (custo proporcional). */
+  equivalent: boolean;
   url: string;
 }
 
@@ -208,6 +223,8 @@ export interface BasketBest {
 }
 
 export interface BasketResponse {
+  /** Regra de quantidade/embalagem usada para montar cada item. */
+  quantityRule: string;
   generatedAt: string;
   /** True quando a resposta veio do cache da API. */
   cached?: boolean;

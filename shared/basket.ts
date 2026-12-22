@@ -1,9 +1,10 @@
 /**
  * Cesta básica padrão do Radar de Preço CE.
  *
- * Cada item define um termo de busca amplo (para o catálogo real) e o alvo
- * exato de conteúdo da embalagem. A seleção do produto acontece depois por
- * nome + tamanho/unidade; tamanhos diferentes nunca são aceitos.
+ * Cada item define um termo de busca amplo (para o catálogo real) e a
+ * quantidade-alvo na unidade base (kg, L ou un). A seleção aceita embalagens
+ * equivalentes do mesmo tipo (ex.: 5 × 1 kg para 5 kg) calculando o custo pelo
+ * preço por unidade-base; a embalagem escolhida fica explícita no payload.
  */
 
 import type { BasketItemSpec } from "./types";
@@ -29,6 +30,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "leite",
       "temperado",
     ],
+    fallbackTerms: ["arroz tipo 1", "arroz 5kg"],
   },
   {
     id: "feijao",
@@ -39,12 +41,15 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
     requiredTokens: [["feijao", "feijoes"]],
     excludedTokens: [
       "caldo",
+      "caldinho",
+      "sopa",
       "temperado",
       "pronto",
       "cozido",
       "farinha",
       "doce",
     ],
+    fallbackTerms: ["feijao carioca", "feijao preto"],
   },
   {
     id: "oleo",
@@ -62,6 +67,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "bronzeador",
       "capilar",
     ],
+    fallbackTerms: ["oleo soja", "oleo de soja 900ml", "oleo"],
   },
   {
     id: "acucar",
@@ -79,6 +85,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "mascavo",
       "demerara",
     ],
+    fallbackTerms: ["acucar refinado", "acucar cristal"],
   },
   {
     id: "cafe",
@@ -92,10 +99,19 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "soluvel",
       "cappuccino",
       "capuccino",
+      "capsula",
+      "capsulas",
+      "sache",
+      "drip",
+      "coador",
+      "cocada",
+      "licor",
+      "leite",
       "biscoito",
       "baunilha",
       "gelado",
     ],
+    fallbackTerms: ["cafe torrado moido", "cafe torrado"],
   },
   {
     id: "leite",
@@ -122,6 +138,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "coalhada",
       "evaporado",
     ],
+    fallbackTerms: ["leite integral 1l", "leite uht integral"],
   },
   {
     id: "macarrao",
@@ -141,6 +158,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "sugo",
       "bolonhesa",
     ],
+    fallbackTerms: ["macarrao espaguete", "macarrao 500g"],
   },
   {
     id: "farinha",
@@ -162,6 +180,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "milho",
       "amido",
     ],
+    fallbackTerms: ["farinha de trigo", "farinha de mandioca"],
   },
   {
     id: "ovos",
@@ -171,6 +190,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
     targetUnit: "un",
     requiredTokens: [["ovo", "ovos"]],
     excludedTokens: ["codorna", "pato", "clara", "gema", "po"],
+    fallbackTerms: ["ovos 12", "ovos duzia", "ovos brancos", "ovo"],
   },
   {
     id: "pao",
@@ -183,18 +203,28 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "doce",
       "bolo",
       "hamburguer",
+      "hamburgao",
+      "hamburgues",
       "hot",
       "dog",
       "forma",
       "torrado",
+      "torrada",
+      "mistura",
+      "preparo",
+      "farinha",
+      "fermento",
       "brioche",
+      "croissant",
       "sonho",
       "rosquinha",
       "integral",
       "gluten",
       "queijo",
       "semente",
+      "panetone",
     ],
+    fallbackTerms: ["pao frances", "pao 500g", "pao kg"],
   },
   {
     id: "sal",
@@ -215,6 +245,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "churrasco",
       "defumado",
     ],
+    fallbackTerms: ["sal refinado", "sal 1kg"],
   },
   {
     id: "manteiga",
@@ -225,6 +256,34 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
     requiredTokens: [["manteiga", "manteigas"]],
     excludedTokens: [
       "ghee",
+      "margarina",
+      "alimento",
+      "vegetal",
+      "creme",
+      "bolacha",
+      "biscoito",
+      "wafer",
+      "waffer",
+      "croissant",
+      "bolo",
+      "torta",
+      "salgado",
+      "sabor",
+      "recheado",
+      "recheio",
+      "sabonete",
+      "shampoo",
+      "condicionador",
+      "locao",
+      "sabao",
+      "detergente",
+      "amaciante",
+      "pipoca",
+      "milho",
+      "couve",
+      "batata",
+      "cacau",
+      "karite",
       "tempero",
       "alho",
       "erva",
@@ -232,6 +291,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "zero",
       "garrafa",
     ],
+    fallbackTerms: ["manteiga com sal", "manteiga 200g"],
   },
 ];
 

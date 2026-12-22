@@ -104,6 +104,12 @@ describe("InstabuyAdapter (R Center)", () => {
       N: 50,
     });
     expect(client.headers["X-IB-Store-Id"]).toBe("6997527b384557fd9a27d83a");
+    expect(client.headers.Origin).toBe(
+      "https://messejana.rcentersupermercado.com.br",
+    );
+    expect(client.headers.Referer).toBe(
+      "https://messejana.rcentersupermercado.com.br/",
+    );
 
     const leite = products[0]!;
     expect(leite.name).toBe("Leite Integral Itambé 1L");

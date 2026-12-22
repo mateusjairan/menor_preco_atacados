@@ -5,7 +5,8 @@ Status de cada fonte. Atualize ao descobrir/validar um endpoint.
 
 > Runtime atual: Cloudflare Workers + `fetch` nativo. O escopo é o Ceará;
 > veja `src/config.ts` para a lista de redes. A rota `/api/basket` combina os
-> adapters para comparar a cesta básica (12 itens, tamanho exato).
+> adapters para comparar a cesta básica (12 itens na quantidade-alvo pelo preço
+> por unidade-base, aceitando embalagens equivalentes).
 
 ## Legenda
 

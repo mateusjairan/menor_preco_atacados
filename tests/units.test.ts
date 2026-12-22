@@ -25,6 +25,11 @@ describe("parsePackage — tamanhos simples", () => {
     ["Detergente 500ml", [0.5, "l"]],
     ["Produto sem tamanho", [null, null]],
     ["", [null, null]],
+    ["Ovos Dúzia", [12, "un"]],
+    ["Ovos DZ", [12, "un"]],
+    ["Meia dúzia de ovos", [6, "un"]],
+    ["Pão Francês KG", [1, "kg"]],
+    ["PAO COCO SL KG", [1, "kg"]],
   ])("%s", (text, expected) => {
     expect(parsePackage(text)).toEqual(expected);
   });

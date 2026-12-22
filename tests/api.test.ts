@@ -8,6 +8,7 @@ import { clearSingleFlight } from "../src/single-flight";
 const { mockBasketResponse, mockSearchResponse } = vi.hoisted(() => {
   const basketResponse = {
     generatedAt: "2026-01-01T00:00:00.000Z",
+    quantityRule: "regra de teste",
     city: null,
     chains: ["atacadao"],
     composition: [],

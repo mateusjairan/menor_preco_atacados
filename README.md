@@ -49,9 +49,13 @@ opera no Rio Grande do Norte e Paraíba; **Extra** é Next.js/Casas Bahia.
 ## O que o painel entrega
 
 - Busca em duas redes de atacado e treze fontes regionais com operação no CE.
-- **Cesta básica** em `/cesta` (API `GET /api/basket`): 12 itens com tamanho
-  exato, ranking somente de redes com 100% dos itens, cobertura parcial fora do
-  ranking com aviso explícito, melhor rede e economia em R$/%.
+- **Cesta básica** em `/cesta` (API `GET /api/basket`): 12 itens na
+  quantidade-alvo pelo preço por unidade-base, aceitando embalagens
+  equivalentes (ex.: 5 × 1 kg para arroz 5 kg; 0,6 × 20 un para 12 ovos; pão
+  vendido por kg), com a embalagem escolhida explícita no payload/UI, ranking
+  somente de redes com 100% dos itens, cobertura parcial fora do ranking com
+  aviso explícito, melhor rede e economia em R$/%. Em 22/12/2026 a validação ao
+  vivo colocou 10 redes no ranking (8 Mercadapp + Mateus + Treichel).
 - Ranking justo pelo conteúdo da embalagem, não pelo preço de etiqueta.
 - Normalização de multipacks: `6x350ml`, `pack c/ 6`, `leve 12 pague 11`,
   `2x2L` e kits do tipo `2L + 2L`.
@@ -205,12 +209,16 @@ aceitam `If-None-Match` (retorno `304` sem corpo quando o payload não mudou).
 
 `GET /api/basket` aceita `chains` (opcional; padrão todas as redes implementadas
 e disponíveis), `city` (filtra redes da cidade mantendo as sem loja fixa) e
-`pages` (1 ou 2, padrão 1 para limitar o custo de 12 buscas por rede). Devolve
-`composition`, `ranking` (somente redes com 12/12 itens, do menor para o maior
-total), `partial` (cobertura parcial ou erro, com `total: null` e itens
-faltantes), `best`, `savingsVsNext`, `savingsVsWorst`, `partialOnly` e
-`message`. Usa o mesmo cache/single-flight/ETag da busca e consome 10 unidades
-do rate limit de entrada.
+`pages` (1 ou 2, padrão 1 para limitar o custo base de 12 buscas por rede;
+termos alternativos só são consultados para itens que não casaram). Devolve
+`quantityRule`, `composition`, `ranking` (somente redes com 12/12 itens, do
+menor para o maior total), `partial` (cobertura parcial ou erro, com
+`total: null` e itens faltantes), `best`, `savingsVsNext`, `savingsVsWorst`,
+`partialOnly` e `message`. Cada item encontrado traz `price` (custo na
+quantidade-alvo), `packagePrice`, `packageSize`/`packageUnit`, `packageLabel`,
+`quantity`, `packagesLabel` (ex.: `5 × 1 kg` ou `0,4 × 500 g`), `unitPrice` e
+`equivalent`. Usa o mesmo cache/single-flight/ETag da busca e consome 10
+unidades do rate limit de entrada.
 
 ## Como funciona
 
@@ -252,9 +260,16 @@ flowchart LR
    1 kg, óleo de soja 900 ml, açúcar 5 kg, café 500 g, leite integral 1 L,
    macarrão 500 g, farinha 1 kg, ovos 12 un, pão 500 g, sal 1 kg e manteiga
    200 g). `src/basket.ts` busca cada termo por rede (sequencialmente no mesmo
-   adapter para reaproveitar throttle/sessão), casa somente o tamanho/unidade
-   exato e filtra por tokens de nome/exclusão. Só entra no ranking quem tem
-   12/12 itens; item ausente nunca vale zero e a rede vai para `partial`.
+   adapter para reaproveitar throttle/sessão), filtra por tokens de
+   nome/exclusão e aceita qualquer embalagem do mesmo tipo/unidade, calculando
+   o custo da quantidade-alvo pelo preço por unidade-base (`unitPrice ×
+   targetSize`). Em empate, prefere a embalagem exata. O parser trata
+   `dúzia`/`dz` como 12 un e produtos vendidos por `KG` como 1 kg; ovos com
+   contagem `COM 20`/`C10` são reconhecidos no matching. Se o termo principal
+   não casa, termos alternativos do item são consultados. A embalagem escolhida
+   fica explícita em `packagesLabel`/`quantity`/`equivalent`. Só entra no
+   ranking quem tem 12/12 itens; item ausente nunca vale zero e a rede vai para
+   `partial`.
 
 ## Estrutura
 
@@ -305,10 +320,12 @@ legacy-python/               versão Python/Streamlit preservada
 - Grupo Mateus faz lookup de loja + busca; a loja resolvida fica em cache.
 - A mesma busca fica 5 minutos no cache. Respostas com erro ficam no máximo
   60 segundos, para não segurar um 403/422 antigo.
-- A cesta dispara **12 buscas por rede** (uma por item), com 1 página por item
-  por padrão (12 requests/rede) e cache/single-flight próprios no endpoint. As
-  redes rodam em paralelo, mas os itens de cada rede rodam em sequência no mesmo
-  adapter para respeitar o throttle de 2 req/s. Com `pages=2` o custo dobra.
+- A cesta dispara **12 buscas primárias por rede** (uma por item), com 1 página
+  por item por padrão (12 requests/rede) e cache/single-flight próprios no
+  endpoint. Termos alternativos só entram quando o item não casa no termo
+  principal (ex.: `ovo` para ovos no VTEX do Atacadão). As redes rodam em
+  paralelo, mas os itens de cada rede rodam em sequência no mesmo adapter para
+  respeitar o throttle de 2 req/s. Com `pages=2` o custo base dobra.
 - `MAX_PAGES=1` acelera a coleta, mas reduz a profundidade por rede.
 
 ## Testes e qualidade
@@ -347,12 +364,17 @@ Worker. Os thresholds atuais são 75% statements, 65% branches, 70% functions e
   Sortimento e preço variam por loja/marca; algumas lojas não têm todos os
   tamanhos da cesta no catálogo online.
 - R Center usa Instabuy/IBEcom com o ObjectId público da loja no header
-  `X-IB-Store-Id`; a API pode responder 403/429 conforme o egress.
+  `X-IB-Store-Id` e `Origin`/`Referer` da vitrine. O host
+  `api.ibecom.com.br` está atrás do Cloudflare e pode devolver challenge/403
+  (`cf-mitigated: challenge` ou página “Sorry, you have been blocked”) de forma
+  intermitente conforme o egress; não é erro de storeId e a falha fica isolada.
 - O egress da Cloudflare ou local pode ser bloqueado por alguma rede; a falha é
   isolada por fonte, inclusive na cesta.
-- A cesta só ranqueia redes com 12/12 itens; tamanhos diferentes nunca são
-  aceitos. Se nenhuma rede completar, a resposta marca `partialOnly` e lista as
-  parciais por cobertura, sem total fechado.
+- A cesta só ranqueia redes com 12/12 itens. Embalagens equivalentes do mesmo
+  tipo/unidade são aceitas pelo preço por unidade-base (inclusive fracionárias,
+  como 0,4 × 500 g para 200 g); tamanhos de unidade diferente (ex.: pó vs.
+  líquido) não entram. Se nenhuma rede completar, a resposta marca `partialOnly`
+  e lista as parciais por cobertura, sem total fechado.
 - Tier C (Assaí, Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa,
   Frangolândia e Centerbox) não tem catálogo público viável de preços; ficam
   visíveis como fora do pool com o motivo documentado.

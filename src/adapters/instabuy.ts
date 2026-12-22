@@ -136,6 +136,18 @@ export class InstabuyAdapter extends BaseAdapter {
     this.config = config;
     this.client = client ?? new HttpClient(chain.slug, config);
     this.pageSize = pageSize;
+    // O catálogo do Instabuy fica atrás do Cloudflare e o front-end envia
+    // Origin/Referer da própria loja; enviar o mesmo contexto evita rejeição
+    // por ausência de headers (sem contornar challenge/captcha).
+    if (chain.baseUrl) {
+      try {
+        const origin = new URL(chain.baseUrl).origin;
+        this.client.headers.Origin = origin;
+        this.client.headers.Referer = `${origin}/`;
+      } catch {
+        // baseUrl inválida: o fetch falha depois com mensagem clara
+      }
+    }
   }
 
   async fetch(term: string, maxPages?: number): Promise<Product[]> {

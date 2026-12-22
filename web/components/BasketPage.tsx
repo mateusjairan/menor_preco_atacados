@@ -7,7 +7,12 @@ import type {
   ChainInfo,
 } from "../../shared/types";
 import { fetchBasket } from "../client";
-import { formatBRL, formatPct, formatSize } from "../lib/format";
+import {
+  formatBRL,
+  formatPct,
+  formatSize,
+  formatUnitPrice,
+} from "../lib/format";
 import { Spinner } from "./Spinner";
 
 const DEFAULT_CITIES = ["Fortaleza", "Caucaia", "Horizonte", "Aracati"];
@@ -62,8 +67,18 @@ function BasketItemsTable({ result }: { result: BasketChainResult }) {
               <td>
                 {match.label}
                 <span className="basket-item-size"> {match.sizeLabel}</span>
+                {match.equivalent && (
+                  <span className="tag basket-item-equiv">equivalente</span>
+                )}
               </td>
-              <td className="product-cell">{match.product.name}</td>
+              <td className="product-cell">
+                {match.product.name}
+                <span className="basket-item-size basket-item-package">
+                  {match.equivalent ? "equivale a " : ""}
+                  {match.packagesLabel} ·{" "}
+                  {formatUnitPrice(match.unitPrice, match.packageUnit)}
+                </span>
+              </td>
               <td className="num price-cell">{formatBRL(match.price)}</td>
               <td>
                 {match.url ? (
@@ -109,7 +124,8 @@ export function BasketDashboard({ data }: { data: BasketResponse }) {
             <div>
               <h2 id="basket-best">Menor cesta completa</h2>
               <p className="muted">
-                Soma dos 12 itens no tamanho exato, sem item faltando.
+                Soma dos 12 itens na quantidade-alvo, com embalagens
+                equivalentes calculadas pelo preço por unidade-base.
               </p>
             </div>
             <span className="tag">Cesta 100%</span>
@@ -152,6 +168,8 @@ export function BasketDashboard({ data }: { data: BasketResponse }) {
           <span>{data.message}</span>
         </div>
       )}
+
+      <p className="cache-note">{data.quantityRule}</p>
 
       {!data.partialOnly && partial.length > 0 && (
         <p className="cache-note">{data.message}</p>
@@ -342,9 +360,11 @@ export function BasketPage({ chains = [] }: BasketPageProps) {
           <div>
             <h2>Cesta básica</h2>
             <p className="muted">
-              Os 12 itens essenciais em quantidades padrão. Em cada rede,
-              buscamos o menor preço no tamanho exato — tamanho diferente não
-              entra — e só ranqueamos cestas com todos os itens.
+              Os 12 itens essenciais em quantidades-alvo padrão. Em cada rede,
+              escolhemos o menor custo para a quantidade-alvo pelo preço por
+              unidade-base (kg, L ou un), aceitando embalagens equivalentes como
+              5 × 1 kg para arroz 5 kg; a embalagem escolhida fica visível em
+              cada item. Só ranqueamos cestas com todos os itens.
             </p>
           </div>
         </div>

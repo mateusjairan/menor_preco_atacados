@@ -87,9 +87,17 @@ outras redes). Produtos sem tamanho identificado ficam sem preço unitário.
 - Token OAuth, `markets` e `items/search` responderam 200 para as 8 brands.
 - Busca por `arroz` retornou 17 a 25 itens por loja na primeira página; lojas
   como Fortali retornaram opções de 5 kg.
-- A cesta básica validada ao vivo (somente leitura) encontrou a cesta completa
-  em Atacadão Treichel (12/12) e cobertura parcial nas redes Mercadapp, que
-  ficaram fora do ranking conforme a regra da feature.
+- **Cesta básica (22/12/2026, após regra de embalagem equivalente):** as 8
+  redes Mercadapp completaram 12/12 itens na validação ao vivo, com 1 página
+  por termo principal. Os catálogos de algumas marcas não têm arroz/açúcar 5 kg
+  nem todos os tamanhos, então a cesta usa o preço por kg/L/un (ex.: 5 × 1 kg
+  de arroz, 2 × 250 g de café, 0,4 × 500 g de manteiga, 0,6 × 20 un de ovos) e
+  explicita a embalagem escolhida em `packagesLabel`. Termos alternativos só
+  são consultados quando o termo principal não casa.
+- **Paginação e matching:** `pages=1` foi suficiente para as 8 redes
+  Mercadapp; a busca padrão retorna ~24 mixes por página. O ganho de cobertura
+  veio da regra de quantidade por preço unitário, do parse de ovos
+  (`dúzia`/`dz`/`COM 20`/`C10`) e de pão vendido por `KG`, não de mais páginas.
 
 ## Status e riscos
 
@@ -97,8 +105,10 @@ outras redes). Produtos sem tamanho identificado ficam sem preço unitário.
 - **Egress:** o `client_id` pode rotacionar quando a plataforma atualiza o
   bundle; se o login falhar, reextraia o valor público atual e atualize o
   segredo `MERCADAPP_CLIENT_ID`.
-- **Sortimento:** o catálogo online varia por loja/marca e pode não ter todos
-  os tamanhos da cesta (ex.: açúcar 5 kg); itens ausentes não entram como zero.
+- **Sortimento:** o catálogo online varia por loja/marca e pode não ter a
+  embalagem exata da cesta (ex.: açúcar 5 kg); a regra aceita equivalentes pelo
+  preço por unidade-base e expõe a embalagem escolhida. Itens ausentes não
+  entram como zero.
 - **Compliance:** uso anônimo, somente leitura, sem login de cliente, cookie ou
   token de usuário. Token OAuth fica só em memória. Revisar ToS antes de uso
   público; se houver bloqueio consistente, desligar a fonte em vez de contornar.

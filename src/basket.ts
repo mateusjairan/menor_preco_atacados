@@ -1,9 +1,15 @@
 /**
- * Serviço da cesta básica: coleta cada item por rede, casa o melhor produto
- * do tamanho exato e ranqueia somente cestas 100% completas.
+ * Serviço da cesta básica: coleta cada item por rede, escolhe a embalagem de
+ * menor custo para a quantidade-alvo pelo preço por unidade-base e ranqueia
+ * somente cestas 100% completas.
  *
- * Custo: são 12 buscas por rede (uma por item). Para limitar o impacto nos
- * catálogos, o endpoint usa cache + single-flight e o serviço executa os itens
+ * Embalagens equivalentes do mesmo tipo são aceitas (ex.: 5 × 1 kg para
+ * arroz 5 kg; 2 × 250 g para café 500 g; 0,4 × 500 g para manteiga 200 g),
+ * sempre com custo proporcional ao conteúdo e a escolha explícita no payload.
+ *
+ * Custo: são 12 termos principais por rede e, somente quando um item não casa
+ * na primeira tentativa, termos alternativos do mesmo item são consultados.
+ * O endpoint usa cache + single-flight e o serviço executa os itens
  * sequencialmente em cada adapter (reaproveitando throttle, sessão e token),
  * enquanto as redes rodam em paralelo. Itens ausentes nunca entram como zero.
  */
@@ -16,6 +22,7 @@ import type {
   BasketMissingItem,
   BasketResponse,
   BasketSavings,
+  PackageUnit,
   Product,
 } from "../shared/types";
 import { type Adapter, AdapterError } from "./adapters/base";
@@ -29,11 +36,18 @@ import {
 import { HttpError } from "./http";
 import { log } from "./logger";
 import { normalizeName } from "./matching";
-import { formatSize, parsePackage } from "./units";
+import { computeUnitPrice, formatSize, parsePackage } from "./units";
 import { safeHttpUrl } from "./utils";
+
+export const QUANTITY_RULE =
+  "Cada item representa a quantidade-alvo pelo preço por unidade-base (kg, L ou un). Quando não há a embalagem exata, a cesta aceita a embalagem equivalente proporcional (ex.: 5 × 1 kg para arroz 5 kg) e informa a quantidade/embalagem escolhida em cada item.";
 
 function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function roundQuantity(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
 }
 
 function sanitizeProduct(product: Product): Product {
@@ -59,23 +73,53 @@ function tokenIn(tokens: string[], variants: string[]): boolean {
   );
 }
 
+/**
+ * Contagem de ovos em variações de catálogo: "12 unidades", "COM 20",
+ * "C/10UND", "BDJ C 10", "dúzia", "dz".
+ */
+export function parseEggCount(name: string): number | null {
+  const normalized = normalizeName(name);
+  if (/\bmeia\s+(?:duzia|dz)\b/.test(normalized)) return 6;
+  if (/\b(?:duzias?|dz)\b/.test(normalized)) return 12;
+
+  const patterns = [
+    /\b(?:com|cx|caixa|bandeja|bdj)\s*(?:com\s+)?(\d{1,2})(?!\d)/,
+    /\bc\s+(\d{1,2})(?!\d)/,
+    /\bc(\d{1,2})(?:un|und|uni|unidades?)?(?!\d)/,
+    /(?:^|\s)(\d{1,2})\s*(?:un|und|uni|unid|unidades?)\b/,
+  ];
+  for (const pattern of patterns) {
+    const match = normalized.match(pattern);
+    if (!match) continue;
+    const count = Number(match[1]);
+    if (Number.isInteger(count) && count > 0 && count <= 120) return count;
+  }
+  return null;
+}
+
 function effectivePackage(
+  item: BasketItemSpec,
   product: Product,
-): [number | null, Product["packageUnit"]] {
+): [number | null, PackageUnit | null] {
   if (product.packageSize !== null && product.packageUnit !== null) {
     return [product.packageSize, product.packageUnit];
   }
-  return parsePackage(product.name);
+  const parsed = parsePackage(product.name);
+  if (parsed[0] !== null && parsed[1] !== null) return parsed;
+  if (item.id === "ovos") {
+    const count = parseEggCount(product.name);
+    if (count !== null) return [count, "un"];
+  }
+  return parsed;
 }
 
-/** O produto precisa ter o mesmo tamanho/unidade alvo e passar pelos termos. */
+/** Aceita qualquer embalagem do mesmo tipo/unidade que passe pelos termos. */
 export function matchesBasketItem(
   item: BasketItemSpec,
   product: Product,
 ): boolean {
-  const [size, unit] = effectivePackage(product);
-  if (size === null || unit !== item.targetUnit) return false;
-  if (Math.abs(size - item.targetSize) > 1e-6) return false;
+  const [size, unit] = effectivePackage(item, product);
+  if (size === null || size <= 0 || unit !== item.targetUnit) return false;
 
   const tokens = tokenize(product.name);
   if (!tokens.length) return false;
@@ -85,29 +129,106 @@ export function matchesBasketItem(
   return item.requiredTokens.every((group) => tokenIn(tokens, group));
 }
 
+export interface BasketItemChoice {
+  product: Product;
+  packageSize: number;
+  packageUnit: PackageUnit;
+  packagePrice: number;
+  packageLabel: string;
+  unitPrice: number;
+  quantity: number;
+  packagesLabel: string;
+  /** Custo do item na quantidade-alvo (embalagem exata ou equivalente). */
+  price: number;
+  equivalent: boolean;
+}
+
+function formatQuantity(value: number): string {
+  if (Math.abs(value - Math.round(value)) < 1e-6) {
+    return String(Math.round(value));
+  }
+  return value
+    .toFixed(2)
+    .replace(/0+$/, "")
+    .replace(/\.$/, "")
+    .replace(".", ",");
+}
+
+function buildChoice(
+  item: BasketItemSpec,
+  product: Product,
+  packageSize: number,
+  packageUnit: PackageUnit,
+): BasketItemChoice | null {
+  const unitPrice = computeUnitPrice(product.price, packageSize);
+  if (unitPrice === null) return null;
+
+  const quantity = roundQuantity(item.targetSize / packageSize);
+  if (!Number.isFinite(quantity) || quantity <= 0) return null;
+
+  const packageLabel = formatSize(packageSize, packageUnit);
+  const packagesLabel = `${formatQuantity(quantity)} × ${packageLabel}`;
+  const price = round2(unitPrice * item.targetSize);
+  const equivalent =
+    Math.abs(packageSize - item.targetSize) > 1e-6 ||
+    Math.abs(quantity - 1) > 1e-6;
+
+  return {
+    product,
+    packageSize,
+    packageUnit,
+    packagePrice: product.price,
+    packageLabel,
+    unitPrice,
+    quantity,
+    packagesLabel,
+    price,
+    equivalent,
+  };
+}
+
 /**
- * Escolhe o menor preço entre os produtos compatíveis. Em empate, usa nome
- * normalizado e URL como critério determinístico.
+ * Calcula o custo de cada produto compatível para a quantidade-alvo usando o
+ * preço por unidade-base. Em empate de custo, prefere a embalagem exata e
+ * depois nome/URL como critério determinístico.
  */
+export function selectBasketMatch(
+  item: BasketItemSpec,
+  products: Product[],
+): BasketItemChoice | null {
+  const choices: BasketItemChoice[] = [];
+  for (const product of products) {
+    if (!matchesBasketItem(item, product)) continue;
+    const [size, unit] = effectivePackage(item, product);
+    if (size === null || unit === null) continue;
+    const choice = buildChoice(item, product, size, unit);
+    if (choice) choices.push(choice);
+  }
+  if (choices.length === 0) return null;
+
+  choices.sort((left, right) => {
+    if (Math.abs(left.price - right.price) > 1e-6) {
+      return left.price - right.price;
+    }
+    if (left.equivalent !== right.equivalent) {
+      return left.equivalent ? 1 : -1;
+    }
+    const nameCompare = normalizeName(left.product.name).localeCompare(
+      normalizeName(right.product.name),
+      "pt-BR",
+    );
+    if (nameCompare !== 0) return nameCompare;
+    return left.product.url.localeCompare(right.product.url);
+  });
+  return choices[0] ?? null;
+}
+
+/** Compatibilidade: retorna o produto escolhido para o item. */
 export function selectBasketProduct(
   item: BasketItemSpec,
   products: Product[],
 ): Product | null {
-  const candidates = products.filter((product) =>
-    matchesBasketItem(item, product),
-  );
-  if (candidates.length === 0) return null;
-
-  candidates.sort((left, right) => {
-    if (left.price !== right.price) return left.price - right.price;
-    const nameCompare = normalizeName(left.name).localeCompare(
-      normalizeName(right.name),
-      "pt-BR",
-    );
-    if (nameCompare !== 0) return nameCompare;
-    return left.url.localeCompare(right.url);
-  });
-  return candidates[0] ?? null;
+  return selectBasketMatch(item, products)?.product ?? null;
 }
 
 /**
@@ -146,7 +267,7 @@ export function resolveBasketChains(
 }
 
 interface ChainRunState {
-  matches: Map<string, Product>;
+  matches: Map<string, BasketItemChoice>;
   error: string | null;
   timedOut: boolean;
 }
@@ -167,9 +288,15 @@ async function runChain(
     try {
       for (const item of items) {
         if (state.timedOut) break;
-        const products = await adapter.fetch(item.searchTerm, maxPages);
-        if (state.timedOut) break;
-        const best = selectBasketProduct(item, products);
+        const terms = [item.searchTerm, ...(item.fallbackTerms ?? [])];
+        let best: BasketItemChoice | null = null;
+        for (const term of terms) {
+          if (state.timedOut) break;
+          const products = await adapter.fetch(term, maxPages);
+          if (state.timedOut) break;
+          best = selectBasketMatch(item, products);
+          if (best) break;
+        }
         if (best) state.matches.set(item.id, best);
       }
     } catch (caught) {
@@ -221,10 +348,10 @@ function buildChainResult(
   const missing: BasketMissingItem[] = [];
 
   for (const item of items) {
-    const product = state.matches.get(item.id);
+    const choice = state.matches.get(item.id);
     const sizeLabel = formatSize(item.targetSize, item.targetUnit);
-    if (product) {
-      const clean = sanitizeProduct(product);
+    if (choice) {
+      const clean = sanitizeProduct(choice.product);
       matches.push({
         itemId: item.id,
         label: item.label,
@@ -232,7 +359,15 @@ function buildChainResult(
         targetUnit: item.targetUnit,
         sizeLabel,
         product: clean,
-        price: clean.price,
+        price: choice.price,
+        packagePrice: choice.packagePrice,
+        packageSize: choice.packageSize,
+        packageUnit: choice.packageUnit,
+        packageLabel: choice.packageLabel,
+        quantity: choice.quantity,
+        packagesLabel: choice.packagesLabel,
+        unitPrice: choice.unitPrice,
+        equivalent: choice.equivalent,
         url: clean.url,
       });
     } else {
@@ -401,6 +536,7 @@ export async function buildBasketResponse(
 
   return {
     generatedAt: new Date().toISOString(),
+    quantityRule: QUANTITY_RULE,
     city,
     chains: selectedChains.map((chain) => chain.slug),
     composition: items.map((item) => ({

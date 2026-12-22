@@ -94,6 +94,11 @@ const C_SLASH_RE = new RegExp(
 );
 const C_NUM_RE = new RegExp(String.raw`${NOT_WORD_BEFORE}c(\d+)\b`, "giu");
 
+// `dúzia`, `duzia`, `dz` e `meia dúzia` (ovos e afins).
+const HALF_DOZEN_RE = /\bmeia\s+(?:d[uú]zia|dz)\b/iu;
+const DOZEN_RE = /\b(?:d[uú]zias?|dz)\b/iu;
+const SOLD_BY_KG_RE = /\bkg\b/iu;
+
 const COUNT_PATTERNS: RegExp[] = [
   PACK_RE,
   N_PACK_RE,
@@ -356,6 +361,11 @@ export function parsePackage(
   // 7) Sem volume/massa: `6 unidades` ou `30un` são a própria embalagem.
   if (countMatch !== null) return [countMatch[0], "un"];
   if (content.length > 0) return [content[0][0], content[0][1]];
+
+  // 8) Ovos vendidos por dúzia e produtos vendidos por kg (preço por kg).
+  if (HALF_DOZEN_RE.test(prepared)) return [6, "un"];
+  if (DOZEN_RE.test(prepared)) return [12, "un"];
+  if (SOLD_BY_KG_RE.test(prepared)) return [1, "kg"];
 
   return [null, null];
 }

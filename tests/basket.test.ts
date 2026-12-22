@@ -6,7 +6,10 @@ import { AdapterError, BaseAdapter } from "../src/adapters/base";
 import {
   buildBasketResponse,
   matchesBasketItem,
+  parseEggCount,
+  QUANTITY_RULE,
   resolveBasketChains,
+  selectBasketMatch,
   selectBasketProduct,
 } from "../src/basket";
 import type { ChainConfig } from "../src/config";
@@ -228,7 +231,7 @@ describe("composição da cesta padrão", () => {
 describe("selectBasketProduct", () => {
   const arroz = BASKET_ITEMS.find((item) => item.id === "arroz")!;
 
-  it("não aceita tamanho diferente nem nome de outro produto", () => {
+  it("rejeita nome de outro produto e aceita equivalente do mesmo tipo", () => {
     const small = makeProduct({
       name: "Arroz Tipo 1 1kg",
       packageSize: 1,
@@ -247,12 +250,132 @@ describe("selectBasketProduct", () => {
       packageUnit: "kg",
       price: 25,
     });
-    expect(matchesBasketItem(arroz, small)).toBe(false);
+    expect(matchesBasketItem(arroz, small)).toBe(true);
     expect(matchesBasketItem(arroz, farinhaDeArroz)).toBe(false);
     expect(matchesBasketItem(arroz, right)).toBe(true);
+    // Empatados no custo-alvo (R$ 25), prefere a embalagem exata de 5 kg.
     expect(selectBasketProduct(arroz, [small, farinhaDeArroz, right])).toBe(
       right,
     );
+  });
+
+  it("calcula 5 × 1 kg pelo preço por kg e escolhe o menor custo-alvo", () => {
+    const pack1kg = makeProduct({
+      name: "Arroz Tipo 1 1kg",
+      packageSize: 1,
+      packageUnit: "kg",
+      price: 4.5,
+    });
+    const pack5kg = makeProduct({
+      name: "Arroz Tipo 1 5kg",
+      packageSize: 5,
+      packageUnit: "kg",
+      price: 25,
+    });
+    const choice = selectBasketMatch(arroz, [pack5kg, pack1kg]);
+    expect(choice?.product).toBe(pack1kg);
+    expect(choice?.packageSize).toBe(1);
+    expect(choice?.packagePrice).toBe(4.5);
+    expect(choice?.quantity).toBe(5);
+    expect(choice?.packagesLabel).toBe("5 × 1 kg");
+    expect(choice?.unitPrice).toBe(4.5);
+    expect(choice?.price).toBe(22.5);
+    expect(choice?.equivalent).toBe(true);
+  });
+
+  it("calcula equivalentes fracionários e múltiplos (manteiga, café, açúcar)", () => {
+    const manteiga = BASKET_ITEMS.find((item) => item.id === "manteiga")!;
+    const manteiga500 = makeProduct({
+      name: "Manteiga com Sal 500g",
+      packageSize: 0.5,
+      packageUnit: "kg",
+      price: 22.64,
+    });
+    const manteigaChoice = selectBasketMatch(manteiga, [manteiga500]);
+    expect(manteigaChoice?.quantity).toBe(0.4);
+    expect(manteigaChoice?.packagesLabel).toBe("0,4 × 500 g");
+    expect(manteigaChoice?.price).toBe(9.06);
+    expect(manteigaChoice?.equivalent).toBe(true);
+
+    const cafe = BASKET_ITEMS.find((item) => item.id === "cafe")!;
+    const cafe250 = makeProduct({
+      name: "Café Torrado e Moído 250g",
+      packageSize: 0.25,
+      packageUnit: "kg",
+      price: 10,
+    });
+    const cafeChoice = selectBasketMatch(cafe, [cafe250]);
+    expect(cafeChoice?.packagesLabel).toBe("2 × 250 g");
+    expect(cafeChoice?.price).toBe(20);
+
+    const acucar = BASKET_ITEMS.find((item) => item.id === "acucar")!;
+    const acucar500 = makeProduct({
+      name: "Açúcar Refinado 500g",
+      packageSize: 0.5,
+      packageUnit: "kg",
+      price: 2.5,
+    });
+    const acucarChoice = selectBasketMatch(acucar, [acucar500]);
+    expect(acucarChoice?.packagesLabel).toBe("10 × 500 g");
+    expect(acucarChoice?.price).toBe(25);
+  });
+
+  it("trata ovos dúzia/dz e embalagens com contagem (COM 20, C10)", () => {
+    expect(parseEggCount("Ovos Dúzia")).toBe(12);
+    expect(parseEggCount("Ovos DZ")).toBe(12);
+    expect(parseEggCount("Meia dúzia de ovos")).toBe(6);
+    expect(parseEggCount("Ovos Avine Branco Extra COM 20")).toBe(20);
+    expect(parseEggCount("Ovos Caipira Sertão Emape Extra C10")).toBe(10);
+    expect(parseEggCount("Ovos Caipira Extra Tijuca Vermelho C/10UND")).toBe(
+      10,
+    );
+
+    const ovos = BASKET_ITEMS.find((item) => item.id === "ovos")!;
+    const duzia = makeProduct({
+      name: "Ovos Brancos Dúzia",
+      packageSize: null,
+      packageUnit: null,
+      price: 9,
+      unitPrice: null,
+    });
+    const com20 = makeProduct({
+      name: "Ovos Brancos Extra COM 20",
+      packageSize: null,
+      packageUnit: null,
+      price: 8,
+      unitPrice: null,
+    });
+    expect(matchesBasketItem(ovos, duzia)).toBe(true);
+    expect(matchesBasketItem(ovos, com20)).toBe(true);
+    const choice = selectBasketMatch(ovos, [duzia, com20]);
+    expect(choice?.product).toBe(com20);
+    expect(choice?.packagesLabel).toBe("0,6 × 20 un");
+    expect(choice?.price).toBe(4.8);
+    expect(choice?.quantity).toBe(0.6);
+    expect(choice?.equivalent).toBe(true);
+  });
+
+  it("trata pão vendido por kg e aceita 500 g equivalentes", () => {
+    const pao = BASKET_ITEMS.find((item) => item.id === "pao")!;
+    const porKg = makeProduct({
+      name: "Pão Francês KG",
+      packageSize: null,
+      packageUnit: null,
+      price: 8,
+      unitPrice: null,
+    });
+    const pacote = makeProduct({
+      name: "Pão Francês 500g",
+      packageSize: 0.5,
+      packageUnit: "kg",
+      price: 5,
+    });
+    expect(matchesBasketItem(pao, porKg)).toBe(true);
+    const choice = selectBasketMatch(pao, [pacote, porKg]);
+    expect(choice?.product).toBe(porKg);
+    expect(choice?.packagesLabel).toBe("0,5 × 1 kg");
+    expect(choice?.price).toBe(4);
+    expect(choice?.equivalent).toBe(true);
   });
 
   it("usa o nome para inferir tamanho quando o produto não trouxe o campo", () => {
@@ -333,6 +456,7 @@ describe("buildBasketResponse", () => {
     });
 
     expect(response.composition).toHaveLength(12);
+    expect(response.quantityRule).toBe(QUANTITY_RULE);
     expect(response.chains).toEqual(["cara", "parcial", "barata"]);
     expect(response.ranking.map((entry) => entry.chainSlug)).toEqual([
       "barata",
@@ -350,6 +474,11 @@ describe("buildBasketResponse", () => {
     expect(best.missing).toEqual([]);
     expect(best.items[0]?.url).toContain("/barata/arroz");
     expect(best.items[0]?.price).toBe(25);
+    expect(best.items[0]?.packagesLabel).toBe("1 × 5 kg");
+    expect(best.items[0]?.packagePrice).toBe(25);
+    expect(best.items[0]?.packageSize).toBe(5);
+    expect(best.items[0]?.packageUnit).toBe("kg");
+    expect(best.items[0]?.equivalent).toBe(false);
 
     expect(response.best).toMatchObject({
       chain: "Rede Barata",
@@ -452,7 +581,46 @@ describe("buildBasketResponse", () => {
     ]);
   });
 
-  it("escolhe o item mais barato entre tamanhos iguais e ignora tamanho errado", async () => {
+  it("consulta termos alternativos somente quando o termo principal não casa", async () => {
+    const chain = chainConfig("Rede Fallback", "fallback");
+    const item = BASKET_ITEMS.find((entry) => entry.id === "arroz")!;
+    const product = makeProduct({
+      chain: chain.name,
+      chainSlug: chain.slug,
+      name: "Arroz Tipo 1 1kg",
+      packageSize: 1,
+      packageUnit: "kg",
+      price: 4,
+      access: "reverse",
+    });
+    const adapter = new FakeBasketAdapter(chain, {
+      "arroz tipo 1": [product],
+    });
+    const response = await buildBasketResponse({
+      config: makeConfig(),
+      adapters: [adapter],
+      items: [item],
+    });
+    expect(adapter.terms).toEqual(["arroz", "arroz tipo 1"]);
+    expect(response.ranking).toHaveLength(1);
+    expect(response.ranking[0]?.total).toBe(20);
+    expect(response.ranking[0]?.items[0]?.packagesLabel).toBe("5 × 1 kg");
+    expect(response.ranking[0]?.items[0]?.equivalent).toBe(true);
+  });
+
+  it("não consulta fallback quando o termo principal já encontra o item", async () => {
+    const chain = chainConfig("Rede Direta", "direta");
+    const item = BASKET_ITEMS.find((entry) => entry.id === "arroz")!;
+    const adapter = new FakeBasketAdapter(chain, catalogFor(chain));
+    await buildBasketResponse({
+      config: makeConfig(),
+      adapters: [adapter],
+      items: [item],
+    });
+    expect(adapter.terms).toEqual(["arroz"]);
+  });
+
+  it("escolhe o item mais barato entre equivalentes e ignora nome excluído", async () => {
     const chain = chainConfig("Rede Mista", "mista");
     const catalog = catalogFor(chain, { fragile: ["arroz"] });
     const response = await buildBasketResponse({

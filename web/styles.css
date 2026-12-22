@@ -1450,6 +1450,18 @@ tbody tr:hover {
   white-space: nowrap;
 }
 
+.basket-item-package {
+  display: block;
+  margin-top: 2px;
+  white-space: normal;
+}
+
+.basket-item-equiv {
+  margin-left: 6px;
+  vertical-align: middle;
+  color: var(--color-ink-soft);
+}
+
 /* ------------------------------ Responsivo ------------------------------- */
 @media (max-width: 900px) {
   .metrics {

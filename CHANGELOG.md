@@ -2,6 +2,17 @@
 
 ## Não lançado
 
+- Amplia a cesta básica para embalagens equivalentes pelo preço por
+  unidade-base (ex.: 5 × 1 kg para arroz 5 kg, 2 × 250 g para café 500 g,
+  0,4 × 500 g para manteiga 200 g), com `packagesLabel`, `packagePrice`,
+  `quantity`, `unitPrice`, `equivalent` e `quantityRule` no payload/UI; trata
+  ovos `dúzia`/`dz` e contagens `COM 20`/`C10`, pão vendido por `KG`, termos
+  alternativos quando o termo principal não casa e refina exclusões de
+  produtos não-alvo (cápsulas, margarina, sabonete, sopa etc.). Na validação ao
+  vivo, 10 redes completaram 12/12 (8 Mercadapp, Mateus e Treichel).
+- Adiciona `Origin`/`Referer` da vitrine no adapter Instabuy e documenta que o
+  403 do R Center é challenge/bloqueio intermitente do Cloudflare por egress,
+  não erro de storeId.
 - Corrige o São Luiz: o slug `saoluiz` passa a representar a rede cearense
   (Mercadinhos São Luiz, Mercadapp/Merconnect brand 221, loja Miguel Dias 386),
   removendo a configuração anterior que apontava para uma loja de Brasília/DF.
