@@ -6,6 +6,8 @@
  */
 
 export type PackageUnit = "kg" | "l" | "un";
+export type SearchSource = "snapshot" | "live";
+export type CaptureRunStatus = "queued" | "running" | "completed" | "failed";
 export type Access = "public" | "reverse" | "unsupported";
 export type Platform =
   | "vtex"
@@ -113,6 +115,10 @@ export interface SearchResponse {
   chains: string[];
   includeReverse: boolean;
   generatedAt: string;
+  /** De onde vieram os preços: snapshot publicado no D1 ou busca ao vivo. */
+  source: SearchSource;
+  capturedAt: string | null;
+  snapshotRunId: number | null;
   /** True quando a resposta veio do cache de busca. */
   cached?: boolean;
   results: ChainResult[];
@@ -228,6 +234,10 @@ export interface BasketResponse {
   /** Regra de quantidade/embalagem usada para montar cada item. */
   quantityRule: string;
   generatedAt: string;
+  /** De onde vieram os preços: snapshot publicado no D1 ou coleta ao vivo. */
+  source: SearchSource;
+  capturedAt: string | null;
+  snapshotRunId: number | null;
   /** True quando a resposta veio do cache da API. */
   cached?: boolean;
   city: string | null;
@@ -251,6 +261,33 @@ export interface BasketResponse {
   /** True quando nenhuma rede completou os 12 itens. */
   partialOnly: boolean;
   message: string | null;
+}
+
+export interface SnapshotRunSummary {
+  id: number;
+  runDate: string;
+  status: CaptureRunStatus;
+  startedAt: string;
+  completedAt: string | null;
+  publishedAt: string | null;
+  totalChains: number;
+  chainsDone: number;
+  chainsError: number;
+  chainsPending: number;
+  chainsRunning: number;
+  lastError: string | null;
+}
+
+export interface SnapshotStatusResponse {
+  databaseAvailable: boolean;
+  /** True quando existe snapshot concluído e publicado. */
+  available: boolean;
+  snapshotRunId: number | null;
+  runDate: string | null;
+  capturedAt: string | null;
+  publishedAt: string | null;
+  lastRun: SnapshotRunSummary | null;
+  generatedAt: string;
 }
 
 export interface ApiError {

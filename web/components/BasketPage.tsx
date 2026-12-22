@@ -6,9 +6,10 @@ import type {
   BasketResponse,
   ChainInfo,
 } from "../../shared/types";
-import { BASKET_BATCH_SIZE, fetchBasket, fetchBasketBatched } from "../client";
+import { fetchBasket } from "../client";
 import {
   formatBRL,
+  formatDateTime,
   formatPct,
   formatSize,
   formatUnitPrice,
@@ -22,36 +23,6 @@ const STATIC_COMPOSITION = BASKET_ITEMS.map((item) => ({
   label: item.label,
   sizeLabel: formatSize(item.targetSize, item.targetUnit),
 }));
-
-const EMPTY_BASKET_RULE =
-  "Cada item representa a quantidade-alvo pelo preço por unidade-base (kg, L ou un). Quando não há a embalagem exata, a cesta aceita a embalagem equivalente proporcional e informa a quantidade/embalagem escolhida em cada item.";
-
-function normalizeCity(value: string): string {
-  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim();
-}
-
-function emptyBasketResponse(city: string): BasketResponse {
-  return {
-    generatedAt: new Date().toISOString(),
-    quantityRule: EMPTY_BASKET_RULE,
-    city: city || null,
-    chains: [],
-    composition: BASKET_ITEMS.map((item) => ({
-      id: item.id,
-      label: item.label,
-      sizeLabel: formatSize(item.targetSize, item.targetUnit),
-      targetSize: item.targetSize,
-      targetUnit: item.targetUnit,
-    })),
-    ranking: [],
-    partial: [],
-    best: null,
-    savingsVsNext: null,
-    savingsVsWorst: null,
-    partialOnly: false,
-    message: null,
-  };
-}
 
 interface BasketCompositionProps {
   composition: Array<{ id: string; label: string; sizeLabel: string }>;
@@ -145,9 +116,18 @@ export function BasketDashboard({ data }: { data: BasketResponse }) {
     savingsVsWorst !== null &&
     (savingsVsNext === null ||
       savingsVsWorst.chainSlug !== savingsVsNext.chainSlug);
+  const capturedLabel =
+    data.source === "snapshot" && data.capturedAt
+      ? `Preços capturados em ${formatDateTime(data.capturedAt)}${
+          data.snapshotRunId ? ` · snapshot #${data.snapshotRunId}` : ""
+        }.`
+      : data.source === "snapshot"
+        ? "Preços do snapshot publicado."
+        : "Preços consultados ao vivo.";
 
   return (
     <div className="basket-dashboard" id="resultado-cesta">
+      <p className="cache-note">{capturedLabel}</p>
       {best && (
         <section className="card basket-best" aria-labelledby="basket-best">
           <div className="section-head">
@@ -330,74 +310,33 @@ type LoadState = "loading" | "ready" | "error";
 
 interface BasketPageProps {
   chains?: ChainInfo[];
-  chainsState?: LoadState;
-  chainsError?: string | null;
   reverseEnabled?: boolean;
   vipKeyConfigured?: boolean;
   mercappKeyConfigured?: boolean;
 }
 
 export function BasketPage({
-  chains,
-  chainsState = "ready",
-  chainsError = null,
+  chains = [],
   reverseEnabled = true,
   vipKeyConfigured = true,
   mercappKeyConfigured = true,
 }: BasketPageProps) {
   const [city, setCity] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   const [state, setState] = useState<LoadState>("loading");
   const [data, setData] = useState<BasketResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const chainList = useMemo(() => chains ?? [], [chains]);
 
   const cities = useMemo(() => {
     const seen = new Set(DEFAULT_CITIES);
-    for (const chain of chainList) {
+    for (const chain of chains) {
       if (chain.city) seen.add(chain.city);
     }
     return [...seen];
-  }, [chainList]);
-
-  const availableChains = useMemo(
-    () => chainList.filter((chain) => chain.implemented && chain.available),
-    [chainList],
-  );
-
-  const selectedChains = useMemo(() => {
-    if (!city) return availableChains;
-    const target = normalizeCity(city);
-    return availableChains.filter(
-      (chain) => !chain.city || normalizeCity(chain.city) === target,
-    );
-  }, [availableChains, city]);
-
-  const selectedChainSlugs = useMemo(
-    () => selectedChains.map((chain) => chain.slug),
-    [selectedChains],
-  );
-  const batchCount = Math.ceil(selectedChainSlugs.length / BASKET_BATCH_SIZE);
+  }, [chains]);
 
   useEffect(() => {
-    if (chainsState === "loading") {
-      setState("loading");
-      setData(null);
-      setError(null);
-      return;
-    }
-    if (chainsState === "error") {
-      setState("error");
-      setData(null);
-      setError(chainsError ?? "Não foi possível carregar as redes.");
-      return;
-    }
-    if (selectedChainSlugs.length === 0 && chains !== undefined) {
-      setState("ready");
-      setError(null);
-      setData(emptyBasketResponse(city));
-      return;
-    }
-
+    void reloadKey;
     const controller = new AbortController();
     let timedOut = false;
     const timeout = window.setTimeout(() => {
@@ -409,18 +348,7 @@ export function BasketPage({
     setData(null);
     setError(null);
 
-    const request =
-      chains === undefined
-        ? fetchBasket(city ? { city } : {}, controller.signal)
-        : fetchBasketBatched(
-            {
-              chains: selectedChainSlugs,
-              ...(city ? { city } : {}),
-            },
-            controller.signal,
-          );
-
-    request
+    fetchBasket(city ? { city } : {}, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
         setData(response);
@@ -431,10 +359,10 @@ export function BasketPage({
         setState("error");
         setError(
           timedOut
-            ? "A cesta demorou mais que o esperado. Tente novamente."
+            ? "A consulta demorou mais que o esperado. Tente novamente."
             : caught instanceof Error
               ? caught.message
-              : "Falha inesperada ao montar a cesta.",
+              : "Falha inesperada ao ler o snapshot.",
         );
       })
       .finally(() => window.clearTimeout(timeout));
@@ -443,7 +371,7 @@ export function BasketPage({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [chains, chainsState, chainsError, city, selectedChainSlugs]);
+  }, [city, reloadKey]);
 
   return (
     <main className="basket">
@@ -459,9 +387,9 @@ export function BasketPage({
               cada item. Só ranqueamos cestas com todos os itens.
             </p>
             <p className="hint hint--small">
-              A consulta é dividida em lotes de até {BASKET_BATCH_SIZE} redes
-              por vez para caber no limite de subrequests do Worker Free;
-              chamadas diretas com mais redes exigem Workers Paid.
+              Os preços vêm do último snapshot publicado no banco (captura
+              agendada de madrugada). Esta página não consulta os catálogos das
+              redes; uma única chamada rápida retorna todas as redes e filtros.
             </p>
           </div>
         </div>
@@ -483,7 +411,7 @@ export function BasketPage({
           </label>
           {state === "loading" && (
             <p className="hint">
-              <Spinner /> Montando a cesta nas redes selecionadas…
+              <Spinner /> Carregando snapshot da cesta…
             </p>
           )}
         </div>
@@ -497,7 +425,7 @@ export function BasketPage({
             )}
             {reverseEnabled && !vipKeyConfigured && (
               <p className="hint hint--small">
-                Pinheiro, Diniz e Villefort estão indisponíveis neste ambiente.
+                Pinheiro e Diniz estão indisponíveis neste ambiente.
               </p>
             )}
             {reverseEnabled && !mercappKeyConfigured && (
@@ -516,13 +444,10 @@ export function BasketPage({
         <section className="card loading-card" aria-live="polite">
           <Spinner />
           <div>
-            <strong>Buscando os 12 itens em cada rede…</strong>
+            <strong>Carregando preços capturados da cesta…</strong>
             <p className="muted">
-              {batchCount > 0
-                ? `Consulta em ${batchCount} ${
-                    batchCount === 1 ? "lote" : "lotes"
-                  } de até ${BASKET_BATCH_SIZE} redes para caber no limite do Worker Free; a primeira consulta pode levar alguns segundos.`
-                : "São 12 buscas por rede; a primeira consulta pode levar alguns segundos."}
+              Leitura rápida do último snapshot publicado no banco; sem
+              consultas aos catálogos externos.
             </p>
           </div>
         </section>
@@ -530,13 +455,20 @@ export function BasketPage({
 
       {state === "error" && (
         <div className="alert" role="alert">
-          <strong>Não foi possível montar a cesta.</strong>
+          <strong>Não foi possível carregar a cesta.</strong>
           <span>{error ?? "Falha inesperada."}</span>
           <span className="hint hint--small">
-            A página consulta em lotes de até {BASKET_BATCH_SIZE} redes; se o
-            limite de requisições for atingido, aguarde um minuto e tente
-            novamente.
+            Os preços são capturados de madrugada; se ainda não houver snapshot
+            publicado, aguarde a próxima execução ou tente novamente em
+            instantes.
           </span>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={() => setReloadKey((value) => value + 1)}
+          >
+            Tentar novamente
+          </button>
         </div>
       )}
 
@@ -544,9 +476,9 @@ export function BasketPage({
 
       <footer className="footer">
         <p>
-          Preço de catálogo público no momento da consulta; pode variar por
-          loja/CEP e não inclui preço de clube ou fidelidade. Projeto não
-          afiliado às redes citadas.
+          Preços do snapshot capturado de madrugada; podem variar por loja/CEP e
+          não incluem preço de clube ou fidelidade. Projeto não afiliado às
+          redes citadas.
         </p>
       </footer>
     </main>

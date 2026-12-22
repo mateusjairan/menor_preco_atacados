@@ -97,7 +97,7 @@ describe("search", () => {
 describe("buildAdapters", () => {
   it("padrão é apenas Tier A", () => {
     const adapters = buildAdapters(makeConfig());
-    expect(adapters).toHaveLength(2);
+    expect(adapters).toHaveLength(1);
     expect(adapters.every((adapter) => adapter.chain.access === "public")).toBe(
       true,
     );
@@ -106,8 +106,8 @@ describe("buildAdapters", () => {
   it("inclui Tier B somente com flag ligada", () => {
     const config = makeConfig({ ENABLE_REVERSE_API: "true" });
     const adapters = buildAdapters(config, null, true);
-    expect(adapters).toHaveLength(15);
-    expect(adapters.slice(-13).map((adapter) => adapter.slug)).toEqual([
+    expect(adapters).toHaveLength(13);
+    expect(adapters.slice(-12).map((adapter) => adapter.slug)).toEqual([
       "saoluiz",
       "superlagoa",
       "carnauba",
@@ -120,10 +120,13 @@ describe("buildAdapters", () => {
       "pinheiro",
       "diniz",
       "mateus",
-      "villefort",
     ]);
     expect(adapters.some((adapter) => adapter.slug === "saoluiz")).toBe(true);
     expect(adapters.some((adapter) => adapter.slug === "rcenter")).toBe(true);
+    expect(adapters.some((adapter) => adapter.slug === "treichel")).toBe(false);
+    expect(adapters.some((adapter) => adapter.slug === "villefort")).toBe(
+      false,
+    );
     expect(adapters.some((adapter) => adapter.slug === "nordestao")).toBe(
       false,
     );
@@ -136,7 +139,7 @@ describe("buildAdapters", () => {
       null,
       true,
     );
-    expect(adapters).toHaveLength(2);
+    expect(adapters).toHaveLength(1);
   });
 
   it("filtra por slug", () => {

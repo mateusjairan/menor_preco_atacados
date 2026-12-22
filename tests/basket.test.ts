@@ -779,7 +779,6 @@ describe("resolveBasketChains", () => {
     const all = resolveBasketChains(config);
     expect(all.map((chain) => chain.slug)).toEqual([
       "atacadao",
-      "treichel",
       "saoluiz",
       "superlagoa",
       "carnauba",
@@ -792,13 +791,11 @@ describe("resolveBasketChains", () => {
       "pinheiro",
       "diniz",
       "mateus",
-      "villefort",
     ]);
 
     const fortaleza = resolveBasketChains(config, null, "Fortaleza");
     expect(fortaleza.map((chain) => chain.slug)).toEqual([
       "atacadao",
-      "treichel",
       "saoluiz",
       "superlagoa",
       "carnauba",
@@ -808,7 +805,6 @@ describe("resolveBasketChains", () => {
       "pinheiro",
       "diniz",
       "mateus",
-      "villefort",
     ]);
 
     expect(

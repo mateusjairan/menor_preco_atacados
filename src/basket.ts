@@ -24,6 +24,7 @@ import type {
   BasketSavings,
   PackageUnit,
   Product,
+  SearchSource,
 } from "../shared/types";
 import { type Adapter, AdapterError } from "./adapters/base";
 import { buildAdapters } from "./aggregator";
@@ -257,6 +258,80 @@ export function selectBasketProduct(
   return selectBasketMatch(item, products)?.product ?? null;
 }
 
+export function toBasketItemMatch(
+  item: BasketItemSpec,
+  choice: BasketItemChoice,
+): BasketItemMatch {
+  const clean = sanitizeProduct(choice.product);
+  return {
+    itemId: item.id,
+    label: item.label,
+    targetSize: item.targetSize,
+    targetUnit: item.targetUnit,
+    sizeLabel: formatSize(item.targetSize, item.targetUnit),
+    product: clean,
+    price: choice.price,
+    packagePrice: choice.packagePrice,
+    packageSize: choice.packageSize,
+    packageUnit: choice.packageUnit,
+    packageLabel: choice.packageLabel,
+    quantity: choice.quantity,
+    packagesLabel: choice.packagesLabel,
+    unitPrice: choice.unitPrice,
+    equivalent: choice.equivalent,
+    url: clean.url,
+  };
+}
+
+export function buildBasketChainResultFromChoices(
+  chain: ChainConfig,
+  choices: Map<string, BasketItemChoice>,
+  items: BasketItemSpec[],
+  error: string | null,
+  elapsedMs: number,
+): BasketChainResult {
+  const matches: BasketItemMatch[] = [];
+  const missing: BasketMissingItem[] = [];
+
+  for (const item of items) {
+    const choice = choices.get(item.id);
+    if (choice) {
+      matches.push(toBasketItemMatch(item, choice));
+    } else {
+      missing.push({
+        itemId: item.id,
+        label: item.label,
+        targetSize: item.targetSize,
+        targetUnit: item.targetUnit,
+        sizeLabel: formatSize(item.targetSize, item.targetUnit),
+      });
+    }
+  }
+
+  const totalItems = items.length;
+  const found = matches.length;
+  const complete = totalItems > 0 && found === totalItems;
+  const total = complete
+    ? round2(matches.reduce((sum, match) => sum + match.price, 0))
+    : null;
+
+  return {
+    chain: chain.name,
+    chainSlug: chain.slug,
+    city: chain.city ?? null,
+    marketName: chain.marketName ?? null,
+    total,
+    found,
+    totalItems,
+    coverage: totalItems > 0 ? found / totalItems : 0,
+    complete,
+    items: matches,
+    missing,
+    error,
+    elapsedMs,
+  };
+}
+
 /** Cidades atendidas pelas redes com loja de referência configurada. */
 export function knownBasketCities(): string[] {
   const seen = new Map<string, string>();
@@ -413,65 +488,13 @@ function buildChainResult(
   items: BasketItemSpec[],
   elapsedMs: number,
 ): BasketChainResult {
-  const matches: BasketItemMatch[] = [];
-  const missing: BasketMissingItem[] = [];
-
-  for (const item of items) {
-    const choice = state.matches.get(item.id);
-    const sizeLabel = formatSize(item.targetSize, item.targetUnit);
-    if (choice) {
-      const clean = sanitizeProduct(choice.product);
-      matches.push({
-        itemId: item.id,
-        label: item.label,
-        targetSize: item.targetSize,
-        targetUnit: item.targetUnit,
-        sizeLabel,
-        product: clean,
-        price: choice.price,
-        packagePrice: choice.packagePrice,
-        packageSize: choice.packageSize,
-        packageUnit: choice.packageUnit,
-        packageLabel: choice.packageLabel,
-        quantity: choice.quantity,
-        packagesLabel: choice.packagesLabel,
-        unitPrice: choice.unitPrice,
-        equivalent: choice.equivalent,
-        url: clean.url,
-      });
-    } else {
-      missing.push({
-        itemId: item.id,
-        label: item.label,
-        targetSize: item.targetSize,
-        targetUnit: item.targetUnit,
-        sizeLabel,
-      });
-    }
-  }
-
-  const totalItems = items.length;
-  const found = matches.length;
-  const complete = totalItems > 0 && found === totalItems;
-  const total = complete
-    ? round2(matches.reduce((sum, match) => sum + match.price, 0))
-    : null;
-
-  return {
-    chain: chain.name,
-    chainSlug: chain.slug,
-    city: chain.city ?? null,
-    marketName: chain.marketName ?? null,
-    total,
-    found,
-    totalItems,
-    coverage: totalItems > 0 ? found / totalItems : 0,
-    complete,
-    items: matches,
-    missing,
-    error: state.error,
+  return buildBasketChainResultFromChoices(
+    chain,
+    state.matches,
+    items,
+    state.error,
     elapsedMs,
-  };
+  );
 }
 
 function savingsAgainst(
@@ -485,6 +508,99 @@ function savingsAgainst(
     total: other.total,
     brl: round2(other.total - bestTotal),
     pct: (other.total - bestTotal) / other.total,
+  };
+}
+
+export interface AssembleBasketOptions {
+  items?: BasketItemSpec[];
+  city: string | null;
+  chains: string[];
+  generatedAt?: string;
+  source: SearchSource;
+  capturedAt: string | null;
+  snapshotRunId: number | null;
+}
+
+/** Monta o payload final (ranking, parciais, melhor rede e economia). */
+export function assembleBasketResponse(
+  chainResults: BasketChainResult[],
+  options: AssembleBasketOptions,
+): BasketResponse {
+  const items = options.items ?? BASKET_ITEMS;
+  const ranking = chainResults
+    .filter((result) => result.complete && result.total !== null)
+    .sort(
+      (left, right) =>
+        (left.total ?? 0) - (right.total ?? 0) ||
+        left.chain.localeCompare(right.chain, "pt-BR") ||
+        left.chainSlug.localeCompare(right.chainSlug, "pt-BR"),
+    );
+
+  const partial = chainResults
+    .filter((result) => !result.complete)
+    .sort((a, b) => {
+      const coverageDelta = b.coverage - a.coverage;
+      if (coverageDelta !== 0) return coverageDelta;
+      const errorDelta = Number(a.error !== null) - Number(b.error !== null);
+      if (errorDelta !== 0) return errorDelta;
+      return (
+        a.chain.localeCompare(b.chain, "pt-BR") ||
+        a.chainSlug.localeCompare(b.chainSlug, "pt-BR")
+      );
+    });
+
+  const bestResult = ranking[0] ?? null;
+  const best = bestResult
+    ? {
+        chain: bestResult.chain,
+        chainSlug: bestResult.chainSlug,
+        city: bestResult.city,
+        marketName: bestResult.marketName,
+        total: bestResult.total ?? 0,
+      }
+    : null;
+
+  const savingsVsNext =
+    bestResult && bestResult.total !== null && ranking[1]
+      ? savingsAgainst(bestResult.total, ranking[1])
+      : null;
+  const last = ranking[ranking.length - 1];
+  const savingsVsWorst =
+    bestResult && bestResult.total !== null && ranking.length >= 2 && last
+      ? savingsAgainst(bestResult.total, last)
+      : null;
+
+  const partialOnly = ranking.length === 0;
+  let message: string | null = null;
+  if (partialOnly) {
+    message = `Nenhuma rede encontrou os ${items.length} itens da cesta; os resultados parciais estão ordenados por cobertura e não têm total fechado.`;
+  } else if (partial.length > 0) {
+    message =
+      "Redes com cobertura parcial ou erro ficaram fora do ranking da cesta.";
+  }
+
+  return {
+    generatedAt: options.generatedAt ?? new Date().toISOString(),
+    source: options.source,
+    capturedAt: options.capturedAt,
+    snapshotRunId: options.snapshotRunId,
+    quantityRule: QUANTITY_RULE,
+    city: options.city,
+    chains: options.chains,
+    composition: items.map((item) => ({
+      id: item.id,
+      label: item.label,
+      sizeLabel: formatSize(item.targetSize, item.targetUnit),
+      targetSize: item.targetSize,
+      targetUnit: item.targetUnit,
+    })),
+    ranking,
+    partial,
+    best,
+    savingsVsNext,
+    savingsVsWorst,
+    partialOnly,
+    message,
   };
 }
 
@@ -560,76 +676,13 @@ export async function buildBasketResponse(
     }),
   );
 
-  const ranking = runs
-    .filter((result) => result.complete && result.total !== null)
-    .sort(
-      (left, right) =>
-        (left.total ?? 0) - (right.total ?? 0) ||
-        left.chain.localeCompare(right.chain, "pt-BR") ||
-        left.chainSlug.localeCompare(right.chainSlug, "pt-BR"),
-    );
-
-  const partial = runs
-    .filter((result) => !result.complete)
-    .sort((a, b) => {
-      const coverageDelta = b.coverage - a.coverage;
-      if (coverageDelta !== 0) return coverageDelta;
-      const errorDelta = Number(a.error !== null) - Number(b.error !== null);
-      if (errorDelta !== 0) return errorDelta;
-      return (
-        a.chain.localeCompare(b.chain, "pt-BR") ||
-        a.chainSlug.localeCompare(b.chainSlug, "pt-BR")
-      );
-    });
-
-  const bestResult = ranking[0] ?? null;
-  const best = bestResult
-    ? {
-        chain: bestResult.chain,
-        chainSlug: bestResult.chainSlug,
-        city: bestResult.city,
-        marketName: bestResult.marketName,
-        total: bestResult.total ?? 0,
-      }
-    : null;
-
-  const savingsVsNext =
-    bestResult && bestResult.total !== null && ranking[1]
-      ? savingsAgainst(bestResult.total, ranking[1])
-      : null;
-  const last = ranking[ranking.length - 1];
-  const savingsVsWorst =
-    bestResult && bestResult.total !== null && ranking.length >= 2 && last
-      ? savingsAgainst(bestResult.total, last)
-      : null;
-
-  const partialOnly = ranking.length === 0;
-  let message: string | null = null;
-  if (partialOnly) {
-    message = `Nenhuma rede encontrou os ${items.length} itens da cesta; os resultados parciais estão ordenados por cobertura e não têm total fechado.`;
-  } else if (partial.length > 0) {
-    message =
-      "Redes com cobertura parcial ou erro ficaram fora do ranking da cesta.";
-  }
-
-  return {
-    generatedAt: new Date().toISOString(),
-    quantityRule: QUANTITY_RULE,
+  return assembleBasketResponse(runs, {
+    items,
     city,
     chains: selectedChains.map((chain) => chain.slug),
-    composition: items.map((item) => ({
-      id: item.id,
-      label: item.label,
-      sizeLabel: formatSize(item.targetSize, item.targetUnit),
-      targetSize: item.targetSize,
-      targetUnit: item.targetUnit,
-    })),
-    ranking,
-    partial,
-    best,
-    savingsVsNext,
-    savingsVsWorst,
-    partialOnly,
-    message,
-  };
+    generatedAt: new Date().toISOString(),
+    source: "live",
+    capturedAt: null,
+    snapshotRunId: null,
+  });
 }

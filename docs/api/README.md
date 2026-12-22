@@ -21,9 +21,9 @@ Status de cada fonte. Atualize ao descobrir/validar um endpoint.
 
 ## Tier A — públicas
 
-### VTEX (2 redes)
+### VTEX (1 rede)
 
-- **Redes:** Atacadão, Atacadão Treichel
+- **Redes:** Atacadão (rede nacional com lojas no CE)
 - **Endpoint:**
   ```
   GET {base_url}/api/catalog_system/pub/products/search?ft={termo}&_from=0&_to=49
@@ -54,8 +54,8 @@ Detalhes do fluxo em [`mercadapp.md`](mercadapp.md) e [`saoluiz.md`](saoluiz.md)
   GET  /mapp/v2/markets?brand_id={id}                    -> lojas da marca
   GET  /mapp/v3/markets/{marketId}/items/search?page=1&query={termo}
   ```
-- **Headers:** `Origin`/`Referer` `https://mercadinhossaoluiz.com.br`,
-  `Authorization: Bearer <token>`
+- **Headers:** `Origin`/`Referer` derivados do `baseUrl` de cada marca
+  (`MERCADAPP_ORIGIN` é override opcional), `Authorization: Bearer <token>`
 - **Auth:** `client_id` público do bundle via `MERCADAPP_CLIENT_ID` (não
   versionado) e `MERCADAPP_ORIGIN` opcional; token OAuth só em memória
 - **Redes/lojas:** São Luiz brand 221 (market 386 Miguel Dias), Super Lagoa 25
@@ -85,7 +85,7 @@ Detalhes do fluxo em [`instabuy.md`](instabuy.md).
 - **Campos usados:** `name`, `slug`, `brand`, `price_config`, `min_price_valid`,
   `stock.has_available_stock`, `image`
 
-### VipCommerce (Pinheiro, Diniz e Villefort)
+### VipCommerce (Pinheiro e Diniz)
 
 Detalhes do fluxo em [`vipcommerce.md`](vipcommerce.md).
 
@@ -100,7 +100,7 @@ Detalhes do fluxo em [`vipcommerce.md`](vipcommerce.md).
 - **Headers de tenant:** `DomainKey`, `OrganizationId`, `sessao-id`
 - **Auth:** token anônimo obtido pelo front-end; chave pública via
   `VIPCOMMERCE_LOJA_KEY`
-- **Status:** ✅ experimental para Pinheiro, Diniz e Villefort
+- **Status:** ✅ experimental para Pinheiro e Diniz
 - **Bloqueios:**
   - Revisar ToS antes de ligar.
   - Confirmar que a chamada é anônima (sem login de cliente).
@@ -139,9 +139,18 @@ Detalhes de request/response em [`mateus.md`](mateus.md).
 Essas redes aparecem em `/api/chains` e no seletor da UI como fora do pool
 (`implemented: false`, `access: "unsupported"`), com o motivo documentado.
 
-**Fora do escopo:** Extra (Casas Bahia, Next.js) e demais redes sem operação
-no Ceará (Mercantil Atacado, Hiperideal, Nordestão). **GBarbosa** fechou as
-lojas do CE em outubro/2026 e não é incluído no projeto.
+**Fora do escopo (não operam no Ceará):** Atacadão Treichel (Pelotas/RS),
+Villefort (MG/GO), Mercantil Atacado e Hiperideal (BA), Nordestão (RN/PB) e
+Extra (Casas Bahia, Next.js). **GBarbosa** fechou as lojas do CE em
+outubro/2026 e não é incluído no projeto.
+
+## Snapshot D1
+
+As coletas são agendadas (cron de madrugada em Fortaleza) e persistidas no D1
+(`capture_runs`, `capture_run_chains`, `products`, `price_history`,
+`capture_terms`, `capture_term_products`). `/api/basket` e `/api/search`
+(termos monitorados) leem o snapshot publicado sem chamar catálogos externos;
+detalhes em `README.md` e `docs/deploy/cloudflare.md`.
 
 ### Nota sobre o runtime da Cloudflare
 

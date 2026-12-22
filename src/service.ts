@@ -101,17 +101,21 @@ export interface SearchRequest {
   maxPages?: number;
 }
 
-export async function buildSearchResponse(
-  request: SearchRequest,
-): Promise<SearchResponse> {
-  const results = (
-    await search(request.term, {
-      config: request.config,
-      chainSlugs: request.chains,
-      includeReverse: request.includeReverse,
-      maxPages: request.maxPages,
-    })
-  ).map((result) => ({
+export interface SearchResponseFromResultsRequest {
+  term: string;
+  chains: string[];
+  includeReverse: boolean;
+  results: ChainResult[];
+  source: "snapshot" | "live";
+  capturedAt: string | null;
+  snapshotRunId: number | null;
+  generatedAt?: string;
+}
+
+export function buildSearchResponseFromResults(
+  request: SearchResponseFromResultsRequest,
+): SearchResponse {
+  const results = request.results.map((result) => ({
     ...result,
     products: result.products.map(sanitizeProduct),
   }));
@@ -128,7 +132,10 @@ export async function buildSearchResponse(
     term: request.term,
     chains: request.chains,
     includeReverse: request.includeReverse,
-    generatedAt: new Date().toISOString(),
+    generatedAt: request.generatedAt ?? new Date().toISOString(),
+    source: request.source,
+    capturedAt: request.capturedAt,
+    snapshotRunId: request.snapshotRunId,
     results,
     products,
     rows: buildRows(products, ranking.bestOverall),
@@ -143,4 +150,24 @@ export async function buildSearchResponse(
     groupCount: groups.length,
     similarGroups: summary.similarGroups,
   };
+}
+
+export async function buildSearchResponse(
+  request: SearchRequest,
+): Promise<SearchResponse> {
+  const results = await search(request.term, {
+    config: request.config,
+    chainSlugs: request.chains,
+    includeReverse: request.includeReverse,
+    maxPages: request.maxPages,
+  });
+  return buildSearchResponseFromResults({
+    term: request.term,
+    chains: request.chains,
+    includeReverse: request.includeReverse,
+    results,
+    source: "live",
+    capturedAt: null,
+    snapshotRunId: null,
+  });
 }

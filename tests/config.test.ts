@@ -13,7 +13,7 @@ import { makeConfig } from "./helpers";
 
 describe("escopo Ceará", () => {
   it("mantém apenas redes com operação no CE", () => {
-    expect(TIER_A.map((chain) => chain.slug)).toEqual(["atacadao", "treichel"]);
+    expect(TIER_A.map((chain) => chain.slug)).toEqual(["atacadao"]);
     expect(TIER_B.map((chain) => chain.slug)).toEqual([
       "saoluiz",
       "superlagoa",
@@ -27,7 +27,6 @@ describe("escopo Ceará", () => {
       "pinheiro",
       "diniz",
       "mateus",
-      "villefort",
     ]);
     expect(TIER_C.map((chain) => chain.slug)).toEqual([
       "assai",
@@ -40,8 +39,10 @@ describe("escopo Ceará", () => {
     ]);
   });
 
-  it("não inclui GBarbosa (fechou no CE) nem redes de outros estados", () => {
+  it("remove GBarbosa, Treichel (RS), Villefort (MG/GO) e redes de outros estados", () => {
     expect(CHAINS_BY_SLUG.has("gbarbosa")).toBe(false);
+    expect(CHAINS_BY_SLUG.has("treichel")).toBe(false);
+    expect(CHAINS_BY_SLUG.has("villefort")).toBe(false);
     expect(CHAINS_BY_SLUG.has("mercantil")).toBe(false);
     expect(CHAINS_BY_SLUG.has("hiperideal")).toBe(false);
     expect(CHAINS_BY_SLUG.has("nordestao")).toBe(false);
@@ -108,19 +109,18 @@ describe("escopo Ceará", () => {
     expect(diniz?.baseUrl).toBe("https://www.dinizsupermercados.com.br");
   });
 
-  it("sem chaves, mantém Tier A, R Center e Mateus disponíveis", () => {
+  it("sem chaves, mantém Atacadão, R Center e Mateus disponíveis", () => {
     const chains = searchableChains(
       makeConfig({ VIPCOMMERCE_LOJA_KEY: "", MERCADAPP_CLIENT_ID: "" }),
     );
     expect(chains.map((chain) => chain.slug)).toEqual([
       "atacadao",
-      "treichel",
       "rcenter",
       "mateus",
     ]);
   });
 
-  it("com chave Mercadapp e sem VipCommerce, disponibiliza 12 redes", () => {
+  it("com chave Mercadapp e sem VipCommerce, disponibiliza 11 redes", () => {
     const chains = searchableChains(
       makeConfig({
         VIPCOMMERCE_LOJA_KEY: "",
@@ -129,7 +129,6 @@ describe("escopo Ceará", () => {
     );
     expect(chains.map((chain) => chain.slug)).toEqual([
       "atacadao",
-      "treichel",
       "saoluiz",
       "superlagoa",
       "carnauba",
@@ -143,7 +142,7 @@ describe("escopo Ceará", () => {
     ]);
   });
 
-  it("com as duas chaves, disponibiliza as 15 redes implementadas", () => {
+  it("com as duas chaves, disponibiliza as 13 redes implementadas", () => {
     const chains = searchableChains(
       makeConfig({
         VIPCOMMERCE_LOJA_KEY: "chave-de-teste",
@@ -152,7 +151,6 @@ describe("escopo Ceará", () => {
     );
     expect(chains.map((chain) => chain.slug)).toEqual([
       "atacadao",
-      "treichel",
       "saoluiz",
       "superlagoa",
       "carnauba",
@@ -165,18 +163,17 @@ describe("escopo Ceará", () => {
       "pinheiro",
       "diniz",
       "mateus",
-      "villefort",
     ]);
   });
 
-  it("com Tier B desligado, sobram apenas as 2 redes de atacado", () => {
+  it("com Tier B desligado, sobra apenas o Atacadão", () => {
     const chains = searchableChains(
       makeConfig({
         ENABLE_REVERSE_API: "false",
         VIPCOMMERCE_LOJA_KEY: "chave-de-teste",
       }),
     );
-    expect(chains.map((chain) => chain.slug)).toEqual(["atacadao", "treichel"]);
+    expect(chains.map((chain) => chain.slug)).toEqual(["atacadao"]);
   });
 
   it("explica por que cada rede Tier C fica fora do pool", () => {
@@ -215,9 +212,29 @@ describe("escopo Ceará", () => {
     expect(rcenter?.available).toBe(true);
     expect(rcenter?.requiresKey).toBe(false);
 
-    const villefort = infos.find((chain) => chain.slug === "villefort");
-    expect(villefort?.requiresKey).toBe(true);
-    expect(villefort?.reason).toContain("VIPCOMMERCE_LOJA_KEY");
+    const pinheiro = infos.find((chain) => chain.slug === "pinheiro");
+    expect(pinheiro?.requiresKey).toBe(true);
+    expect(pinheiro?.reason).toContain("VIPCOMMERCE_LOJA_KEY");
+  });
+
+  it("configura o pipeline de captura e o fallback da busca", () => {
+    const config = createConfig({});
+    expect(config.searchLiveFallback).toBe(true);
+    expect(config.captureBatchSize).toBe(1);
+    expect(config.captureRetentionDays).toBe(45);
+    expect(config.captureMaxAttempts).toBe(2);
+    expect(config.captureMaxSubrequests).toBe(40);
+    expect(
+      createConfig({
+        SEARCH_LIVE_FALLBACK: "false",
+        CAPTURE_BATCH_SIZE: "99",
+        CAPTURE_RETENTION_DAYS: "9999",
+      }),
+    ).toMatchObject({
+      searchLiveFallback: false,
+      captureBatchSize: 2,
+      captureRetentionDays: 365,
+    });
   });
 
   it("usa Fortaleza/CE como praça padrão do Mateus", () => {

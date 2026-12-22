@@ -213,7 +213,7 @@ Regras:
 - Summary em 14 px, peso 600, grafite; contador muted.
 - Status: tags 4 px de raio, fundo soft e texto semântico; nunca pílula grande.
 - Textos técnicos (cache, horário da coleta, Assaí fora do escopo) ficam **aqui**, não no hero.
-- Se `vipKeyConfigured === false`, mensagem curta e útil: "Pinheiro, Diniz e Villefort estão indisponíveis neste ambiente." Detalhe de variável só em documentação.
+- Se `vipKeyConfigured === false`, mensagem curta e útil: "Pinheiro e Diniz estão indisponíveis neste ambiente." Detalhe de variável só em documentação.
 
 ### 6.10 Estado vazio
 
@@ -256,7 +256,7 @@ Regras:
 | Busca (placeholder) | "Ex.: leite integral 1l, arroz 5kg, detergente" | "Ex.: leite integral 1 L, arroz 5 kg, detergente" |
 | Loading | "Consultando as redes públicas…" | "Buscando ofertas nas redes selecionadas…" |
 | Loading (apoio) | "As fontes rodam em paralelo no Worker; uma falha não derruba as demais." | "Isso pode levar alguns segundos." |
-| Aviso VipCommerce | "...precisam de VIPCOMMERCE_LOJA_KEY. O Grupo Mateus continua disponível." | "Pinheiro, Diniz e Villefort estão indisponíveis neste ambiente." |
+| Aviso VipCommerce | "...precisam de VIPCOMMERCE_LOJA_KEY. O Grupo Mateus continua disponível." | "Pinheiro e Diniz estão indisponíveis neste ambiente." |
 | Tabela (descrição) | "...Use os filtros de coluna para refinar a tabela como no Excel." | "Ordenado pelo menor preço por unidade. Filtre por coluna para refinar." |
 | Cache | "⚡ Resposta do cache de 5 minutos..." | "Resposta do cache de 5 minutos. Os tempos em “Fontes” são da coleta original." (manter a expressão testada "Resposta do cache") |
 | Vazio (rodapé) | "7 redes implementadas. Cache de cinco minutos no Worker. Itens sem tamanho..." | "Itens sem tamanho identificado ficam fora do ranking por unidade." |

@@ -7,6 +7,19 @@
   "observability": {
     "enabled": true
   },
+  // Captura agendada de madrugada no horário de Fortaleza (UTC-3):
+  // 06:00–08:50 UTC = 03:00–05:50 em Fortaleza, ticks com folga para lotes.
+  "triggers": {
+    "crons": ["*/10 6-8 * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "radar-preco-ce-db",
+      "database_id": "271ebb03-3ea3-4a0d-9796-8c075a0ac386",
+      "migrations_dir": "migrations"
+    }
+  ],
   // Limite aproximado por cliente e localização. O namespace_id deve ser
   // único na conta Cloudflare; troque se outro Worker usar o mesmo valor.
   "ratelimits": [
@@ -45,7 +58,12 @@
     "MATEUS_CITY_CODE": "2304400",
     "MATEUS_LATITUDE": "-3.7319",
     "MATEUS_LONGITUDE": "-38.5267",
-    "MATEUS_MARKET_ID": ""
+    "MATEUS_MARKET_ID": "",
+    "SEARCH_LIVE_FALLBACK": "true",
+    "CAPTURE_BATCH_SIZE": "1",
+    "CAPTURE_RETENTION_DAYS": "45",
+    "CAPTURE_MAX_ATTEMPTS": "2",
+    "CAPTURE_MAX_SUBREQUESTS": "40"
   },
   // `ratelimits` e `vars` não são herdados por ambientes nomeados.
   "env": {
@@ -69,6 +87,14 @@
           }
         }
       ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "radar-preco-ce-db",
+          "database_id": "271ebb03-3ea3-4a0d-9796-8c075a0ac386",
+          "migrations_dir": "migrations"
+        }
+      ],
       "vars": {
         "ENABLE_REVERSE_API": "true",
         "RATE_LIMIT_ENABLED": "true",
@@ -79,7 +105,12 @@
         "MATEUS_CITY_CODE": "2304400",
         "MATEUS_LATITUDE": "-3.7319",
         "MATEUS_LONGITUDE": "-38.5267",
-        "MATEUS_MARKET_ID": ""
+        "MATEUS_MARKET_ID": "",
+        "SEARCH_LIVE_FALLBACK": "true",
+        "CAPTURE_BATCH_SIZE": "1",
+        "CAPTURE_RETENTION_DAYS": "45",
+        "CAPTURE_MAX_ATTEMPTS": "2",
+        "CAPTURE_MAX_SUBREQUESTS": "40"
       }
     }
   }

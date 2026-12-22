@@ -161,8 +161,11 @@ export class HttpClient implements HttpClientLike {
 
       const status = response.status;
       if (RETRY_STATUSES.has(status) && attempts < this.maxRetries) {
-        const delay =
+        const base =
           this.backoff[Math.min(attempts, this.backoff.length - 1)] ?? 1;
+        // Backoff exponencial (base * 2^attempt) com jitter de 50–100%.
+        const jitter = 0.5 + Math.random() * 0.5;
+        const delay = base * 2 ** attempts * jitter;
         await sleep(delay * 1000);
         attempts += 1;
         continue;

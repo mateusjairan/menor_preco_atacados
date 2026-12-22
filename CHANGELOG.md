@@ -2,13 +2,23 @@
 
 ## Não lançado
 
-- `/cesta` passa a buscar a cesta em lotes de até 3 redes por invocação
-  (`fetchBasketBatched` / `mergeBasketResponses` em `web/client.ts`), mesclando
-  ranking, parciais, melhor cesta e economia no cliente para funcionar no
-  Worker Free (limite de 50 subrequests); `GET /api/basket` continua compatível
-  para chamadas diretas com `chains` reduzido, e chamadas diretas amplas
-  exigem Workers Paid. Inclui aliases `mercappKeyConfigured` em `/api/chains`,
-  textos de loading/erro sobre o limite e testes de cliente/merge.
+- Migra a cesta e a busca para **snapshot agendado em Cloudflare D1**:
+  `migrations/0001_snapshot_pipeline.sql` (execuções, snapshot por rede,
+  produtos, histórico de preços e termos), Cron `*/10 6-8 * * *` (madrugada em
+  Fortaleza), pipeline `src/capture.ts` com lote de 1 rede/tick (máx 2),
+  12 itens da cesta + 5 termos monitorados, orçamento de subrequests, retries
+  exponenciais com jitter, upsert incremental/histórico, retenção 45 dias e
+  publicação só ao completar. `/api/basket` lê somente o snapshot (sem
+  adapters/upstream) com `source`, `capturedAt` e `snapshotRunId`, retornando
+  `503 snapshot_unavailable` sem snapshot/DB; `/api/search` usa snapshot para
+  termos monitorados e fallback ao vivo via `SEARCH_LIVE_FALLBACK`; novo
+  `GET /api/snapshot`; `/cesta` volta a fazer uma única chamada rápida (sem
+  lotes no cliente) e exibe a data da captura.
+- Corrige o escopo cearense: remove **Atacadão Treichel** (Pelotas/RS) e
+  **Villefort** (MG/GO) do pool, dos testes, docs e da captura/snapshot; ficam
+  documentados como fora do CE junto com GBarbosa/Mercantil/Hiperideal/
+  Nordestão. Pool ativo: 13 redes (Atacadão, 8 Mercadapp, R Center, Pinheiro,
+  Diniz e Grupo Mateus) + 7 Tier C.
 - Hardening da cesta após QA: deadline próprio `BASKET_TIMEOUT=25s` por rede,
   páginas fixas em 1, fallback limitado a 2 termos extras, documentação do
   custo de ~180–250 subrequests por invocação (Free 50 vs Paid 1000), cidade
@@ -25,7 +35,7 @@
   ovos `dúzia`/`dz` e contagens `COM 20`/`C10`, pão vendido por `KG`, termos
   alternativos quando o termo principal não casa e refina exclusões de
   produtos não-alvo (cápsulas, margarina, sabonete, sopa etc.). Na validação ao
-  vivo, 10 redes completaram 12/12 (8 Mercadapp, Mateus e Treichel).
+  vivo, as redes cearenses do catálogo completaram 12/12 (8 Mercadapp e Mateus).
 - Adiciona `Origin`/`Referer` da vitrine no adapter Instabuy e documenta que o
   403 do R Center é challenge/bloqueio intermitente do Cloudflare por egress,
   não erro de storeId.
@@ -106,8 +116,8 @@
 - Renomeia aplicação, Worker, UI e documentação para **Radar de Preço CE**.
 - Muda a praça padrão do Grupo Mateus para Fortaleza/CE (`2304400`).
 - Atualiza testes, README, registro de APIs e workflow de deploy.
-- O painel passa a listar 7 redes implementadas: GBarbosa, Atacadão, Atacadão
-  Treichel, Pinheiro, Diniz, Grupo Mateus e Villefort.
+- O painel passa a listar as redes implementadas da época: GBarbosa, Atacadão,
+  Pinheiro, Diniz e Grupo Mateus.
 
 ## v2.0.0 — 2026-12-05
 
@@ -138,8 +148,8 @@
 
 ## v1.3.0 — 2026-11-09
 
-- Exibe todas as redes implementadas no formulário: cinco redes de atacado, Grupo Mateus
-  e Villefort.
+- Exibe todas as redes implementadas no formulário: redes de atacado, Grupo
+  Mateus e VipCommerce.
 - Remove o toggle único de APIs reversas; cada fonte experimental tem seu
   próprio checkbox.
 - Tier B passa a ser habilitado por padrão, com opção de desligar via
@@ -147,7 +157,7 @@
 
 ## v1.2.0 — 2026-11-09
 
-- Implementa VipCommerce anônimo para a rede Villefort (Tier B experimental).
+- Implementa VipCommerce anônimo (Tier B experimental).
 - Adiciona resolução de organização por domínio, login anônimo de loja, busca,
   paginação e parsing de preço/disponibilidade.
 - Adiciona `VIPCOMMERCE_LOJA_KEY` via ambiente; nenhuma chave é versionada.

@@ -41,7 +41,7 @@ GET https://merconnect.mercadapp.com.br/mapp/v3/markets/<marketId>/items/search?
   um único POST e cada adapter aplica o token no próprio cliente com seu
   `Origin`/`Referer`. `clearMercadappTokens()` existe para testes.
 - **Paginação:** `page` começa em 1; o loop segue enquanto `has_next_page` for
-  `true`, respeitando `MAX_PAGES` / `maxPages` (o endpoint da cesta fixa 1
+  `true`, respeitando `MAX_PAGES` / `maxPages` (a captura da cesta usa 1
   página por termo para limitar subrequests).
 - **Lojas:** o catálogo `mapp/v2/markets?brand_id=<id>` lista as lojas da
   marca. A loja de referência de cada rede fica fixa em `src/config.ts` para

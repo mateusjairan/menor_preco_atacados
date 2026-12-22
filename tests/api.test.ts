@@ -1,31 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { BasketResponse, SearchResponse } from "../shared/types";
+import type { BasketChainResult, SearchResponse } from "../shared/types";
 import { clearCache } from "../src/cache";
 import { resetMemoryRateLimiter } from "../src/rate-limit";
 import { clearSingleFlight } from "../src/single-flight";
+import type { CaptureTermInput } from "../src/snapshot-store";
+import { makeProduct } from "./helpers";
+import { MemorySnapshotStore } from "./memory-store";
 
-const { mockBasketResponse, mockSearchResponse } = vi.hoisted(() => {
-  const basketResponse = {
-    generatedAt: "2026-01-01T00:00:00.000Z",
-    quantityRule: "regra de teste",
-    city: null,
-    chains: ["atacadao"],
-    composition: [],
-    ranking: [],
-    partial: [],
-    best: null,
-    savingsVsNext: null,
-    savingsVsWorst: null,
-    partialOnly: false,
-    message: null,
-  } as BasketResponse;
-
+const { mockSearchResponse } = vi.hoisted(() => {
   const response = {
     term: "leite",
     chains: ["saoluiz"],
     includeReverse: true,
     generatedAt: "2026-01-01T00:00:00.000Z",
+    source: "live",
+    capturedAt: null,
+    snapshotRunId: null,
     results: [
       {
         chain: "São Luiz",
@@ -69,26 +60,18 @@ const { mockBasketResponse, mockSearchResponse } = vi.hoisted(() => {
     groupCount: 0,
     similarGroups: 0,
   };
-  return {
-    mockBasketResponse: basketResponse,
-    mockSearchResponse: response as SearchResponse,
-  };
+  return { mockSearchResponse: response as SearchResponse };
 });
 
-vi.mock("../src/service", () => ({
-  buildSearchResponse: vi.fn(async () => mockSearchResponse),
-}));
-
-vi.mock("../src/basket", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/basket")>();
+vi.mock("../src/service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/service")>();
   return {
     ...actual,
-    buildBasketResponse: vi.fn(async () => mockBasketResponse),
+    buildSearchResponse: vi.fn(async () => mockSearchResponse),
   };
 });
 
 const { buildSearchResponse } = await import("../src/service");
-const { buildBasketResponse } = await import("../src/basket");
 const { app } = await import("../src/app");
 
 const env = {
@@ -105,12 +88,65 @@ const env = {
   },
 } as never;
 
+const NOW = "2026-12-22T06:00:00.000Z";
+
+function chainResult(
+  slug: string,
+  total: number | null,
+  overrides: Partial<BasketChainResult> = {},
+): BasketChainResult {
+  const complete = total !== null;
+  return {
+    chain: slug === "atacadao" ? "Atacadão" : "São Luiz",
+    chainSlug: slug,
+    city: slug === "saoluiz" ? "Fortaleza" : null,
+    marketName: slug === "saoluiz" ? "Miguel Dias" : null,
+    total,
+    found: complete ? 12 : 0,
+    totalItems: 12,
+    coverage: complete ? 1 : 0,
+    complete,
+    items: [],
+    missing: [],
+    error: null,
+    elapsedMs: 10,
+    ...overrides,
+  };
+}
+
+async function seedPublishedSnapshot(
+  store: MemorySnapshotStore,
+  chains: BasketChainResult[],
+  terms: CaptureTermInput[] = [],
+): Promise<void> {
+  const run = await store.getOrCreateDailyRun(
+    "2026-12-22",
+    NOW,
+    chains.map((chain) => ({
+      slug: chain.chainSlug,
+      name: chain.chain,
+      city: chain.city,
+      marketName: chain.marketName,
+    })),
+  );
+  await store.claimPendingChains(run.id, Math.max(1, chains.length), NOW);
+  for (const chain of chains) {
+    await store.saveChainCapture({
+      runId: run.id,
+      nowIso: NOW,
+      result: chain,
+      terms,
+      attempts: 1,
+    });
+  }
+  await store.finalizeRunIfComplete(run.id, NOW);
+}
+
 beforeEach(() => {
   clearCache();
   clearSingleFlight();
   resetMemoryRateLimiter();
   vi.mocked(buildSearchResponse).mockClear();
-  vi.mocked(buildBasketResponse).mockClear();
 });
 
 describe("API Hono", () => {
@@ -134,7 +170,7 @@ describe("API Hono", () => {
     expect(response.headers.get("X-Request-Id")).toBeTruthy();
   });
 
-  it("lista todas as redes e marca as indisponíveis", async () => {
+  it("lista todas as redes do CE e marca as indisponíveis", async () => {
     const response = await app.request("/api/chains", {}, env);
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
@@ -150,7 +186,7 @@ describe("API Hono", () => {
       mercappKeyConfigured: boolean;
     };
 
-    expect(body.chains).toHaveLength(22);
+    expect(body.chains).toHaveLength(20);
     expect(body.reverseEnabled).toBe(true);
     expect(body.vipCommerceKeyConfigured).toBe(false);
     expect(body.mercappClientIdConfigured).toBe(true);
@@ -159,10 +195,10 @@ describe("API Hono", () => {
       body.chains.find((chain) => chain.slug === "assai")?.implemented,
     ).toBe(false);
     expect(
-      body.chains.find((chain) => chain.slug === "villefort")?.available,
+      body.chains.find((chain) => chain.slug === "pinheiro")?.available,
     ).toBe(false);
     expect(
-      body.chains.find((chain) => chain.slug === "villefort")?.reason,
+      body.chains.find((chain) => chain.slug === "pinheiro")?.reason,
     ).toContain("VIPCOMMERCE_LOJA_KEY");
     expect(
       body.chains.find((chain) => chain.slug === "mateus")?.available,
@@ -178,12 +214,9 @@ describe("API Hono", () => {
     expect(
       body.chains.find((chain) => chain.slug === "rcenter")?.available,
     ).toBe(true);
-    expect(
-      body.chains.find((chain) => chain.slug === "superlagoa")?.available,
-    ).toBe(true);
-    expect(
-      body.chains.find((chain) => chain.slug === "cometa")?.implemented,
-    ).toBe(false);
+    expect(body.chains.some((chain) => chain.slug === "cometa")).toBe(true);
+    expect(body.chains.some((chain) => chain.slug === "treichel")).toBe(false);
+    expect(body.chains.some((chain) => chain.slug === "villefort")).toBe(false);
     expect(body.chains.some((chain) => chain.slug === "gbarbosa")).toBe(false);
     expect(body.chains.some((chain) => chain.slug === "mercantil")).toBe(false);
     expect(body.chains.some((chain) => chain.slug === "hiperideal")).toBe(
@@ -217,7 +250,7 @@ describe("API Hono", () => {
     expect(body.error).toBe("no_chains");
   });
 
-  it("executa a busca e cacheia a resposta", async () => {
+  it("executa a busca ao vivo (fallback) e cacheia a resposta", async () => {
     const first = await app.request(
       "/api/search?q=leite&chains=saoluiz&reverse=1",
       {},
@@ -227,6 +260,9 @@ describe("API Hono", () => {
     expect(first.headers.get("X-Radar-Cache")).toBe("MISS");
     expect(await first.json()).toEqual({
       ...mockSearchResponse,
+      source: "live",
+      capturedAt: null,
+      snapshotRunId: null,
       cached: false,
     });
 
@@ -239,9 +275,95 @@ describe("API Hono", () => {
     expect(second.headers.get("X-Radar-Cache")).toBe("HIT");
     expect(await second.json()).toEqual({
       ...mockSearchResponse,
+      source: "live",
+      capturedAt: null,
+      snapshotRunId: null,
       cached: true,
     });
     expect(buildSearchResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("serve /api/search pelo snapshot quando o termo foi capturado", async () => {
+    const store = new MemorySnapshotStore();
+    const product = makeProduct({
+      chain: "São Luiz",
+      chainSlug: "saoluiz",
+      name: "Arroz Tipo 1 5kg",
+      price: 25.9,
+      packageSize: 5,
+      packageUnit: "kg",
+      url: "https://example.test/arroz",
+    });
+    await seedPublishedSnapshot(
+      store,
+      [chainResult("saoluiz", 119)],
+      [
+        {
+          term: "arroz",
+          products: [product],
+          error: null,
+          elapsedMs: 5,
+        },
+      ],
+    );
+    const storeEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+    } as never;
+
+    const response = await app.request(
+      "/api/search?q=ARROZ&chains=saoluiz&reverse=1",
+      {},
+      storeEnv,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as SearchResponse;
+    expect(body.source).toBe("snapshot");
+    expect(body.capturedAt).toBe(NOW);
+    expect(body.snapshotRunId).toBe(1);
+    expect(body.results[0]?.products[0]?.name).toBe("Arroz Tipo 1 5kg");
+    expect(buildSearchResponse).not.toHaveBeenCalled();
+
+    const cached = await app.request(
+      "/api/search?q=arroz&chains=saoluiz&reverse=1",
+      {},
+      storeEnv,
+    );
+    expect(cached.headers.get("X-Radar-Cache")).toBe("HIT");
+    expect(((await cached.json()) as SearchResponse).source).toBe("snapshot");
+  });
+
+  it("busca termo não capturado ao vivo quando fallback está ligado e rejeita quando desligado", async () => {
+    const store = new MemorySnapshotStore();
+    await seedPublishedSnapshot(store, [chainResult("saoluiz", 119)], []);
+    const storeEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+    } as never;
+
+    const live = await app.request(
+      "/api/search?q=termo-nao-capturado&chains=saoluiz&reverse=1",
+      {},
+      storeEnv,
+    );
+    expect(live.status).toBe(200);
+    expect(((await live.json()) as SearchResponse).source).toBe("live");
+    expect(buildSearchResponse).toHaveBeenCalledTimes(1);
+
+    const offEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+      SEARCH_LIVE_FALLBACK: "false",
+    } as never;
+    const blocked = await app.request(
+      "/api/search?q=outro-termo&chains=saoluiz&reverse=1",
+      {},
+      offEnv,
+    );
+    expect(blocked.status).toBe(503);
+    expect(((await blocked.json()) as { error: string }).error).toBe(
+      "snapshot_unavailable",
+    );
   });
 
   it("coalesce buscas idênticas concorrentes", async () => {
@@ -341,102 +463,156 @@ describe("API Hono", () => {
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
 
-  it("executa a cesta, cacheia e aceita filtros de cidade/redes", async () => {
-    const first = await app.request(
-      "/api/basket?chains=atacadao&city=Fortaleza",
-      {},
-      env,
-    );
-    expect(first.status).toBe(200);
-    expect(first.headers.get("X-Radar-Cache")).toBe("MISS");
-    expect(await first.json()).toEqual({
-      ...mockBasketResponse,
-      cached: false,
-    });
-    expect(buildBasketResponse).toHaveBeenCalledWith(
-      expect.objectContaining({
-        chainSlugs: ["atacadao"],
-        city: "Fortaleza",
-        maxPages: 1,
-      }),
-    );
-
-    const second = await app.request(
-      "/api/basket?chains=atacadao&city=Fortaleza",
-      {},
-      env,
-    );
-    expect(second.status).toBe(200);
-    expect(second.headers.get("X-Radar-Cache")).toBe("HIT");
-    expect(await second.json()).toEqual({
-      ...mockBasketResponse,
-      cached: true,
-    });
-    expect(buildBasketResponse).toHaveBeenCalledTimes(1);
-  });
-
-  it("cesta padrão consulta todas as redes disponíveis", async () => {
+  it("responde 503 snapshot_unavailable no /api/basket sem DB", async () => {
     const response = await app.request("/api/basket", {}, env);
-    expect(response.status).toBe(200);
-    const call = vi.mocked(buildBasketResponse).mock.calls[0]?.[0];
-    expect(call?.chainSlugs).toContain("saoluiz");
-    expect(call?.chainSlugs).toContain("rcenter");
-    expect(call?.city).toBeNull();
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { error: string }).error).toBe(
+      "snapshot_unavailable",
+    );
   });
 
-  it("rejeita cesta sem redes válidas, slugs desconhecidos mistos e cidade inválida", async () => {
-    const invalid = await app.request("/api/basket?chains=assai", {}, env);
-    expect(invalid.status).toBe(400);
-    expect(((await invalid.json()) as { error: string }).error).toBe(
+  it("responde 503 snapshot_unavailable quando ainda não há snapshot publicado", async () => {
+    const store = new MemorySnapshotStore();
+    const storeEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+    } as never;
+    const response = await app.request("/api/basket", {}, storeEnv);
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { error: string }).error).toBe(
+      "snapshot_unavailable",
+    );
+  });
+
+  it("/api/basket lê o snapshot sem chamadas externas, filtra e recalcula", async () => {
+    const store = new MemorySnapshotStore();
+    await seedPublishedSnapshot(store, [
+      chainResult("saoluiz", 120),
+      chainResult("atacadao", 100),
+      chainResult("moranguinho", 110, {
+        chain: "Moranguinho",
+        city: "Horizonte",
+        marketName: "Horizonte",
+      }),
+    ]);
+    const storeEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+    } as never;
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    try {
+      const all = await app.request("/api/basket", {}, storeEnv);
+      expect(all.status).toBe(200);
+      const body = (await all.json()) as {
+        source: string;
+        capturedAt: string;
+        snapshotRunId: number;
+        ranking: Array<{ chainSlug: string; total: number }>;
+        best: { chainSlug: string; total: number };
+        savingsVsNext: { brl: number };
+      };
+      expect(body.source).toBe("snapshot");
+      expect(body.capturedAt).toBe(NOW);
+      expect(body.snapshotRunId).toBe(1);
+      expect(body.ranking.map((entry) => entry.chainSlug)).toEqual([
+        "atacadao",
+        "moranguinho",
+        "saoluiz",
+      ]);
+      expect(body.best).toMatchObject({ chainSlug: "atacadao", total: 100 });
+      expect(body.savingsVsNext.brl).toBe(10);
+
+      const fortaleza = await app.request(
+        "/api/basket?city=fortaleza",
+        {},
+        storeEnv,
+      );
+      expect(fortaleza.status).toBe(200);
+      const fortalezaBody = (await fortaleza.json()) as {
+        ranking: Array<{ chainSlug: string }>;
+        chains: string[];
+      };
+      expect(fortalezaBody.chains).toEqual(["saoluiz", "atacadao"]);
+      expect(fortalezaBody.ranking.map((entry) => entry.chainSlug)).toEqual([
+        "atacadao",
+        "saoluiz",
+      ]);
+
+      const filtered = await app.request(
+        "/api/basket?chains=saoluiz",
+        {},
+        storeEnv,
+      );
+      expect(filtered.status).toBe(200);
+      const filteredBody = (await filtered.json()) as {
+        ranking: Array<{ chainSlug: string }>;
+      };
+      expect(filteredBody.ranking.map((entry) => entry.chainSlug)).toEqual([
+        "saoluiz",
+      ]);
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("valida chains e city no /api/basket com snapshot", async () => {
+    const store = new MemorySnapshotStore();
+    await seedPublishedSnapshot(store, [chainResult("saoluiz", 120)]);
+    const storeEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+    } as never;
+
+    const unknownChain = await app.request(
+      "/api/basket?chains=saoluiz,desconhecida",
+      {},
+      storeEnv,
+    );
+    expect(unknownChain.status).toBe(400);
+    expect(((await unknownChain.json()) as { error: string }).error).toBe(
       "no_chains",
     );
 
-    const mixedUnknown = await app.request(
-      "/api/basket?chains=atacadao,desconhecida",
+    const supportedTierC = await app.request(
+      "/api/basket?chains=saoluiz,assai",
       {},
-      env,
+      storeEnv,
     );
-    expect(mixedUnknown.status).toBe(400);
-    const mixedBody = (await mixedUnknown.json()) as {
-      error: string;
-      message: string;
-    };
-    expect(mixedBody.error).toBe("no_chains");
-    expect(mixedBody.message).toContain("desconhecida");
+    expect(supportedTierC.status).toBe(400);
 
-    const mixedDisabled = await app.request(
-      "/api/basket?chains=atacadao,assai",
+    const unknownCity = await app.request(
+      "/api/basket?city=Atlantis",
       {},
-      env,
+      storeEnv,
     );
-    expect(mixedDisabled.status).toBe(400);
-    expect(
-      ((await mixedDisabled.json()) as { message: string }).message,
-    ).toContain("assai");
-
-    const unknownCity = await app.request("/api/basket?city=Atlantis", {}, env);
     expect(unknownCity.status).toBe(400);
-    const unknownCityBody = (await unknownCity.json()) as {
-      error: string;
-      message: string;
-    };
-    expect(unknownCityBody.error).toBe("invalid_city");
-    expect(unknownCityBody.message).toContain("Fortaleza");
+    expect(((await unknownCity.json()) as { error: string }).error).toBe(
+      "invalid_city",
+    );
 
     const longCity = await app.request(
       `/api/basket?city=${"x".repeat(81)}`,
       {},
-      env,
+      storeEnv,
     );
     expect(longCity.status).toBe(400);
-    const longCityBody = (await longCity.json()) as {
-      error: string;
-      message: string;
-    };
-    expect(longCityBody.error).toBe("invalid_city");
-    expect(longCityBody.message).toContain("80");
-    expect(buildBasketResponse).not.toHaveBeenCalled();
 
+    const missingFromSnapshot = await app.request(
+      "/api/basket?chains=mateus",
+      {},
+      storeEnv,
+    );
+    expect(missingFromSnapshot.status).toBe(400);
+    expect(
+      ((await missingFromSnapshot.json()) as { error: string }).error,
+    ).toBe("no_chains");
+  });
+
+  it("aplica custo maior de rate limit no /api/basket", async () => {
     const limit = vi.fn(async () => ({ success: false }));
     const rateEnv = {
       ...(env as Record<string, unknown>),
@@ -447,30 +623,48 @@ describe("API Hono", () => {
     expect(limit).toHaveBeenCalledWith({ key: "local", delta: 10 });
   });
 
-  it("normaliza city na cache key, força pages=1 e aceita grafia minúscula", async () => {
-    const first = await app.request(
-      "/api/basket?chains=atacadao&city=fortaleza&pages=2",
-      {},
-      env,
-    );
-    expect(first.status).toBe(200);
-    expect(first.headers.get("X-Radar-Cache")).toBe("MISS");
-    expect(buildBasketResponse).toHaveBeenCalledWith(
-      expect.objectContaining({
-        chainSlugs: ["atacadao"],
-        city: "Fortaleza",
-        maxPages: 1,
-      }),
-    );
+  it("/api/snapshot expõe estado sem e com store", async () => {
+    const noDb = await app.request("/api/snapshot", {}, env);
+    expect(noDb.status).toBe(200);
+    expect(await noDb.json()).toMatchObject({
+      databaseAvailable: false,
+      available: false,
+      snapshotRunId: null,
+      lastRun: null,
+    });
 
-    const second = await app.request(
-      "/api/basket?chains=atacadao&city=Fortaleza",
-      {},
-      env,
-    );
-    expect(second.status).toBe(200);
-    expect(second.headers.get("X-Radar-Cache")).toBe("HIT");
-    expect(buildBasketResponse).toHaveBeenCalledTimes(1);
+    const store = new MemorySnapshotStore();
+    await seedPublishedSnapshot(store, [chainResult("saoluiz", 120)]);
+    const storeEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+    } as never;
+    const response = await app.request("/api/snapshot", {}, storeEnv);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      databaseAvailable: boolean;
+      available: boolean;
+      snapshotRunId: number;
+      capturedAt: string;
+      lastRun: {
+        status: string;
+        chainsDone: number;
+        chainsPending: number;
+        chainsError: number;
+      };
+    };
+    expect(body).toMatchObject({
+      databaseAvailable: true,
+      available: true,
+      snapshotRunId: 1,
+      capturedAt: NOW,
+    });
+    expect(body.lastRun).toMatchObject({
+      status: "completed",
+      chainsDone: 1,
+      chainsPending: 0,
+      chainsError: 0,
+    });
   });
 
   it("rota de API inexistente devolve 404 JSON", async () => {

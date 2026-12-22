@@ -1,5 +1,7 @@
 # Copie para .dev.vars (não versionado) e preencha o que precisar.
 # Em produção, use `wrangler secret put` para VIPCOMMERCE_LOJA_KEY e MERCADAPP_CLIENT_ID.
+# Aplique as migrações no D1 local com `npm run db:migrate`.
+# Captura agendada: 1 rede/tick por padrão (17 buscas + login/fallback <= 40 fetches).
 ENABLE_REVERSE_API=true
 # Em dev/testes sem o binding RATE_LIMITER, usa a janela fixa em memória.
 RATE_LIMIT_ENABLED=true
@@ -17,7 +19,7 @@ MATEUS_LONGITUDE=-38.5267
 MATEUS_MARKET_ID=
 
 # VipCommerce (Tier B): chave pública de loja obtida no bundle do site.
-# A mesma chave da plataforma atende Pinheiro, Diniz e Villefort.
+# A mesma chave da plataforma atende Pinheiro e Diniz.
 VIPCOMMERCE_LOJA_KEY=
 
 # Mercadapp/Merconnect (Tier B): client_id público obtido no bundle do SPA.
@@ -26,3 +28,11 @@ VIPCOMMERCE_LOJA_KEY=
 MERCADAPP_CLIENT_ID=
 # Opcional: vazio deriva Origin/Referer do baseUrl de cada marca.
 MERCADAPP_ORIGIN=
+
+# Busca: fallback ao vivo apenas para termos não capturados no snapshot.
+SEARCH_LIVE_FALLBACK=true
+# Pipeline de captura agendada (D1):
+CAPTURE_BATCH_SIZE=1
+CAPTURE_RETENTION_DAYS=45
+CAPTURE_MAX_ATTEMPTS=2
+CAPTURE_MAX_SUBREQUESTS=40

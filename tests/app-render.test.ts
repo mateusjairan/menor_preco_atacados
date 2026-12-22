@@ -14,6 +14,9 @@ const data: SearchResponse = {
   chains: ["saoluiz"],
   includeReverse: true,
   generatedAt: "2026-01-01T00:00:00.000Z",
+  source: "snapshot",
+  capturedAt: "2026-01-01T00:00:00.000Z",
+  snapshotRunId: 1,
   cached: true,
   results: [
     {
@@ -105,14 +108,18 @@ describe("renderização da SPA", () => {
     expect(html).toContain("Leite integral");
     expect(html).toContain("Manteiga");
     expect(html).toContain("200 g");
-    expect(html).toContain("Buscando os 12 itens em cada rede");
-    expect(html).toContain("lotes de até 3 redes");
+    expect(html).toContain("snapshot");
+    expect(html).toContain("Carregando preços capturados da cesta");
+    expect(html).not.toContain("lotes de até 3 redes");
     expect(html).toContain('href="/comparar"');
   });
 
   it("renderiza o dashboard da cesta com melhor rede, ranking e parciais", () => {
     const basketData: BasketResponse = {
       generatedAt: "2026-01-01T00:00:00.000Z",
+      source: "snapshot",
+      capturedAt: "2026-01-01T03:00:00.000Z",
+      snapshotRunId: 7,
       quantityRule:
         "Cada item representa a quantidade-alvo pelo preço por unidade-base.",
       city: null,
@@ -259,6 +266,8 @@ describe("renderização da SPA", () => {
     expect(html).toContain("https://example.test/arroz");
     expect(html).toContain("equivale a 5 × 1 kg");
     expect(html).toContain("R$ 4,98/kg");
+    expect(html).toContain("Preços capturados em");
+    expect(html).toContain("snapshot #7");
     expect(html).toContain(
       "Cada item representa a quantidade-alvo pelo preço por unidade-base.",
     );
@@ -269,6 +278,9 @@ describe("renderização da SPA", () => {
       createElement(BasketDashboard, {
         data: {
           generatedAt: "2026-01-01T00:00:00.000Z",
+          source: "snapshot",
+          capturedAt: null,
+          snapshotRunId: null,
           quantityRule: "regra",
           city: null,
           chains: [],
@@ -314,7 +326,7 @@ describe("renderização da SPA", () => {
         mercappKeyConfigured: false,
       }),
     );
-    expect(noKeys).toContain("Pinheiro, Diniz e Villefort");
+    expect(noKeys).toContain("Pinheiro e Diniz");
     expect(noKeys).toContain("redes Mercadapp");
 
     const reverseOff = renderToStaticMarkup(

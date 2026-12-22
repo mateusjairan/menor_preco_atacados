@@ -3,7 +3,7 @@
  *
  * Escopo: redes com operação no Ceará. Redes nacionais entram quando têm loja
  * no estado (Atacadão); redes de outros estados sem operação cearense ficam
- * fora do pool.
+ * fora do pool (ex.: Atacadão Treichel/RS e Villefort/MG-GO).
  */
 
 import type { Access, ChainInfo, Platform, Tier } from "../shared/types";
@@ -36,6 +36,7 @@ export interface ChainConfig {
 
 export interface Bindings {
   ASSETS: Fetcher;
+  DB?: D1Database;
   RATE_LIMITER?: RateLimit;
   UPSTREAM_RATE_LIMITER?: RateLimit;
   ENABLE_REVERSE_API?: string;
@@ -52,6 +53,11 @@ export interface Bindings {
   VIPCOMMERCE_LOJA_KEY?: string;
   MERCADAPP_CLIENT_ID?: string;
   MERCADAPP_ORIGIN?: string;
+  SEARCH_LIVE_FALLBACK?: string;
+  CAPTURE_BATCH_SIZE?: string;
+  CAPTURE_RETENTION_DAYS?: string;
+  CAPTURE_MAX_ATTEMPTS?: string;
+  CAPTURE_MAX_SUBREQUESTS?: string;
 }
 
 export type Env = Bindings & Record<string, unknown>;
@@ -72,6 +78,11 @@ export interface AppConfig {
   vipCommerceLojaKey: string;
   mercadappClientId: string;
   mercadappOrigin: string;
+  searchLiveFallback: boolean;
+  captureBatchSize: number;
+  captureRetentionDays: number;
+  captureMaxAttempts: number;
+  captureMaxSubrequests: number;
   pageSize: number;
   rateLimitPerSecond: number;
   globalTimeout: number;
@@ -86,16 +97,6 @@ export const TIER_A: ChainConfig[] = [
     baseUrl: "https://www.atacadao.com.br",
     access: "public",
     region: "CE (rede nacional)",
-    platform: "vtex",
-    implemented: true,
-    tier: "A",
-  },
-  {
-    name: "Atacadão Treichel",
-    slug: "treichel",
-    baseUrl: "https://delivery.atacadotreichel.com.br",
-    access: "public",
-    region: "CE",
     platform: "vtex",
     implemented: true,
     tier: "A",
@@ -262,16 +263,6 @@ export const TIER_B: ChainConfig[] = [
     implemented: true,
     tier: "B",
   },
-  {
-    name: "Villefort",
-    slug: "villefort",
-    baseUrl: "https://www.villefortentrega.com.br",
-    access: "reverse",
-    region: "CE",
-    platform: "vipcommerce",
-    implemented: true,
-    tier: "B",
-  },
 ];
 
 // --- Tier C: sem catálogo público viável (documentado, fora do pool) ---------
@@ -378,6 +369,11 @@ const DEFAULTS = {
   mercadappClientId: "",
   // Vazio = deriva o origin do baseUrl de cada rede; MERCADAPP_ORIGIN é override.
   mercadappOrigin: "",
+  searchLiveFallback: true,
+  captureBatchSize: 1,
+  captureRetentionDays: 45,
+  captureMaxAttempts: 2,
+  captureMaxSubrequests: 40,
   pageSize: 50,
   rateLimitPerSecond: 2,
   globalTimeout: 20,
@@ -467,6 +463,35 @@ export function createConfig(env: Record<string, unknown> = {}): AppConfig {
     mercadappOrigin: (
       envString(env, "MERCADAPP_ORIGIN") ?? DEFAULTS.mercadappOrigin
     ).replace(/\/+$/, ""),
+    searchLiveFallback: envBool(
+      env,
+      "SEARCH_LIVE_FALLBACK",
+      DEFAULTS.searchLiveFallback,
+    ),
+    captureBatchSize: Math.trunc(
+      envNumber(env, "CAPTURE_BATCH_SIZE", DEFAULTS.captureBatchSize, 1, 2),
+    ),
+    captureRetentionDays: Math.trunc(
+      envNumber(
+        env,
+        "CAPTURE_RETENTION_DAYS",
+        DEFAULTS.captureRetentionDays,
+        1,
+        365,
+      ),
+    ),
+    captureMaxAttempts: Math.trunc(
+      envNumber(env, "CAPTURE_MAX_ATTEMPTS", DEFAULTS.captureMaxAttempts, 1, 4),
+    ),
+    captureMaxSubrequests: Math.trunc(
+      envNumber(
+        env,
+        "CAPTURE_MAX_SUBREQUESTS",
+        DEFAULTS.captureMaxSubrequests,
+        12,
+        50,
+      ),
+    ),
     pageSize: DEFAULTS.pageSize,
     rateLimitPerSecond: DEFAULTS.rateLimitPerSecond,
     globalTimeout: DEFAULTS.globalTimeout,

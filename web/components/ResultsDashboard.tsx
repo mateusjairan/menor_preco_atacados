@@ -724,8 +724,18 @@ function Footer({ data }: { data: SearchResponse }) {
 }
 
 export function ResultsDashboard({ data, anchorRef }: ResultsDashboardProps) {
+  const sourceNote =
+    data.source === "snapshot" && data.capturedAt
+      ? `Preços capturados em ${formatDateTime(data.capturedAt)}${
+          data.snapshotRunId ? ` · snapshot #${data.snapshotRunId}` : ""
+        }.`
+      : data.source === "live"
+        ? "Busca ao vivo nos catálogos das redes."
+        : null;
+
   return (
     <div className="dashboard">
+      {sourceNote && <p className="cache-note">{sourceNote}</p>}
       <KpiGrid data={data} anchorRef={anchorRef} />
       {data.cached && (
         <p className="cache-note">

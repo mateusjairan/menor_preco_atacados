@@ -324,8 +324,6 @@ export function App({ initialRoute }: AppProps = {}) {
       ) : route === "basket" ? (
         <BasketPage
           chains={chains}
-          chainsState={chainsState}
-          chainsError={chainsError}
           reverseEnabled={reverseEnabled}
           vipKeyConfigured={vipKeyConfigured}
           mercappKeyConfigured={mercappKeyConfigured}
@@ -401,8 +399,7 @@ export function App({ initialRoute }: AppProps = {}) {
                   )}
                   {reverseEnabled && !vipKeyConfigured && (
                     <p className="hint hint--small">
-                      Pinheiro, Diniz e Villefort estão indisponíveis neste
-                      ambiente.
+                      Pinheiro e Diniz estão indisponíveis neste ambiente.
                     </p>
                   )}
                   {reverseEnabled && !mercappKeyConfigured && (

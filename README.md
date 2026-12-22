@@ -3,35 +3,52 @@
 Comparador de preços de supermercado focado no **Ceará**, fullstack JavaScript e
 pronto para a **Cloudflare**. Digite um produto e veja onde está mais barato,
 com comparação justa pelo **conteúdo total da embalagem** — inclusive quando ela
-é um multipack.
+é um multipack — e uma **cesta básica** comparada a partir de preços capturados
+de madrugada em um snapshot no D1.
 
 ![Página inicial do Radar de Preço CE](docs/screenshot.png)
 
 ## Stack
 
-- **Backend:** Hono no Cloudflare Workers (API + orquestração das fontes).
+- **Backend:** Hono no Cloudflare Workers (API + orquestração).
+- **Banco:** Cloudflare D1 (SQLite) com snapshots de preços e histórico.
+- **Captura:** Cron Trigger de madrugada (horário de Fortaleza) com pipeline
+  incremental, retries com backoff/jitter e orçamento de subrequests.
 - **Frontend:** React + Vite, servido por Cloudflare Workers Static Assets.
-- **Runtime:** `fetch` nativo da Cloudflare, cache de 5 min e rate limit por rede.
-- **Testes:** Vitest, 100% offline.
+- **Runtime:** `fetch` nativo da Cloudflare, cache de 5 min, rate limit por rede
+  e cache/single-flight de leitura de snapshot.
+- **Testes:** Vitest, 100% offline (fake HTTP, fake de repositório em memória).
 
 A versão Python/Streamlit foi preservada em [`legacy-python/`](legacy-python/)
 apenas como referência histórica. A aplicação ativa é a JavaScript.
 
 ## Escopo: Ceará
 
-O projeto mantém redes **com operação no Ceará** (15 implementadas):
+O projeto mantém **13 redes implementadas com operação no Ceará**:
 
-- **Atacado:** Atacadão e Atacadão Treichel (VTEX).
-- **Mercadapp/Merconnect:** São Luiz (Fortaleza), Super Lagoa (Fortaleza),
-  Carnaúba (Fortaleza), Araripe (Fortaleza), Moranguinho (Horizonte),
-  Super MiniBox (Aracati), Armazém Fortali (Fortaleza) e Super Cumbuco
-  (Caucaia).
+- **Atacado:** Atacadão (VTEX, rede nacional com lojas no CE).
+- **Mercadapp/Merconnect:** São Luiz/Mercadinhos São Luiz (Fortaleza),
+  Super Lagoa (Fortaleza), Carnaúba (Fortaleza), Araripe (Fortaleza),
+  Moranguinho (Horizonte), Super MiniBox (Aracati), Armazém Fortali
+  (Fortaleza) e Super Cumbuco (Caucaia).
 - **Instabuy:** R Center Supermercados (loja de referência Messejana,
   Fortaleza).
-- **VipCommerce:** Pinheiro (Bom Vizinho), Diniz e Villefort.
-- **Mateus Mais:** Grupo Mateus.
+- **VipCommerce:** Pinheiro/Bom Vizinho e Diniz (ambos CE).
+- **Mateus Mais:** Grupo Mateus/Mix Mateus (lojas no CE).
 
-Ficaram fora do pool (Tier C, `implemented: false`, `access: "unsupported"`):
+Ficaram fora do pool por **não operarem no Ceará / não terem catálogo viável**:
+
+- **Atacadão Treichel:** rede de Pelotas/RS (Treichel Macromercado Ltda);
+  removida do pool cearense.
+- **Villefort:** rede de Minas Gerais/Goiás; não opera no Ceará; removida do
+  pool cearense.
+- **GBarbosa:** fechou as lojas do CE em outubro/2026.
+- **Mercantil Atacado** e **Hiperideal:** operação na Bahia.
+- **Nordestão:** operação no Rio Grande do Norte e Paraíba.
+- **Extra:** stack Next.js/Casas Bahia, fora do escopo.
+
+Tier C (`implemented: false`, `access: "unsupported"`), exibidas como fora do
+pool com motivo em `/api/chains` e no seletor:
 
 - **Assaí:** sem catálogo público de produtos; compra online via app/parceiros.
 - **Carrefour:** API de catálogo responde 403/503.
@@ -42,37 +59,35 @@ Ficaram fora do pool (Tier C, `implemented: false`, `access: "unsupported"`):
 - **Centerbox:** app Instabuy sem storeId público resolvido e egress local
   bloqueia `instabuy.app.br`.
 
-**Fora do escopo:** **GBarbosa** fechou as lojas do CE em outubro/2026 e não é
-incluído; **Mercantil Atacado** e **Hiperideal** operam na Bahia; **Nordestão**
-opera no Rio Grande do Norte e Paraíba; **Extra** é Next.js/Casas Bahia.
-
 ## O que o painel entrega
 
-- Busca em duas redes de atacado e treze fontes regionais com operação no CE.
-- **Cesta básica** em `/cesta` (API `GET /api/basket`): 12 itens na
-  quantidade-alvo pelo preço por unidade-base, aceitando embalagens
-  equivalentes (ex.: 5 × 1 kg para arroz 5 kg; 0,6 × 20 un para 12 ovos; pão
-  vendido por kg), com a embalagem escolhida explícita no payload/UI, ranking
-  somente de redes com 100% dos itens, cobertura parcial fora do ranking com
-  aviso explícito, melhor rede e economia em R$/%. Em 22/12/2026 a validação ao
-  vivo colocou 10 redes no ranking (8 Mercadapp + Mateus + Treichel).
-- Ranking justo pelo conteúdo da embalagem, não pelo preço de etiqueta.
-- Normalização de multipacks: `6x350ml`, `pack c/ 6`, `leve 12 pague 11`,
-  `2x2L` e kits do tipo `2L + 2L`.
-- Matching cross-chain por EAN exato e fallback fuzzy, sem cruzar tamanhos.
-- Backfill de tamanho por EAN quando uma rede omite a quantidade.
-- Leitura de mercado determinística: cobertura, economia do mesmo produto,
-  itens comparáveis e qualidade dos dados.
-- Filtros por coluna e ordenação na tabela, no estilo Excel.
-- Exportação CSV compatível com Excel BR, respeitando os filtros ativos.
+- Busca agregada e comparação por preço unitário (`kg`, `L` ou `un`).
+- **Cesta básica** em `/cesta` (API `GET /api/basket`) lida do snapshot mais
+  recente no D1, sem consultar catálogos externos por request.
+- 12 itens da cesta na quantidade-alvo, aceitando embalagens equivalentes pelo
+  preço por unidade-base (ex.: `5 × 1 kg` para arroz 5 kg, `2 × 250 g` para café
+  500 g, `0,4 × 500 g` para manteiga 200 g), com embalagem escolhida explícita
+  em `packagesLabel`/`quantity`/`equivalent`.
+- Ranking só de redes com 100% dos itens; cobertura parcial fora do ranking,
+  nunca somando item ausente como zero.
+- Melhor rede, economia em R$/%; filtros de `chains` e `city`.
+- **Captura agendada de madrugada** em D1 (`capture_runs`, `capture_run_chains`,
+  `products`, `price_history`, `capture_terms`, `capture_term_products`), com
+  upsert incremental e histórico de mudança de preço.
+- `/api/search` serve os termos monitorados do snapshot e usa fallback ao vivo
+  somente quando necessário (`SEARCH_LIVE_FALLBACK`, padrão `true`), informando
+  `source: "snapshot" | "live"`, `capturedAt` e `snapshotRunId`.
+- Status operacional em `GET /api/snapshot`.
+- Filtros/ordenação na tabela e exportação CSV compatível com Excel BR.
+- Matching cross-chain por EAN e fuzzy, backfill de tamanho por EAN.
 
 ## Status das fontes
 
 | Tier | Redes | Situação |
 |---|---|---|
-| A — API pública VTEX | Atacadão, Atacadão Treichel | Homologado |
-| B — API reversa | Mercadapp/Merconnect (São Luiz, Super Lagoa, Carnaúba, Araripe, Moranguinho, Super MiniBox, Armazém Fortali, Super Cumbuco); R Center (Instabuy); Pinheiro, Diniz e Villefort (VipCommerce); Grupo Mateus (Mateus Mais) | Experimental, habilitado por padrão |
-| C — fora do escopo | Assaí, Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa, Frangolândia e Centerbox | Sem catálogo público viável; motivo em `/api/chains` e no seletor |
+| A — API pública VTEX | Atacadão | Homologado |
+| B — API reversa | Mercadapp/Merconnect (8 redes); R Center (Instabuy); Pinheiro e Diniz (VipCommerce); Grupo Mateus (Mateus Mais) | Experimental, habilitado por padrão |
+| C — fora do escopo | Assaí, Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa, Frangolândia e Centerbox | Sem catálogo público viável; motivo em `/api/chains` |
 
 As fontes Tier B podem ser desligadas com `ENABLE_REVERSE_API=false`. As fontes
 Mercadapp exigem `MERCADAPP_CLIENT_ID` e as VipCommerce exigem
@@ -85,6 +100,7 @@ Pré-requisitos: Node.js 20.19+ e npm.
 
 ```bash
 npm install
+npm run db:migrate   # aplica migrações no D1 local (.wrangler/state)
 npm run dev
 ```
 
@@ -100,6 +116,11 @@ npm run dev:api
 npm run dev:web
 ```
 
+> Sem snapshot publicado no banco, `/api/basket` responde
+> `503 snapshot_unavailable`. Rode o pipeline local com
+> `wrangler dev --test-scheduled` (ou aguarde o cron) após configurar as chaves
+> e aplicar as migrações.
+
 ## Configuração local
 
 Copie `.dev.vars.example` para `.dev.vars` e ajuste o que precisar:
@@ -110,8 +131,8 @@ cp .dev.vars.example .dev.vars
 
 `VIPCOMMERCE_LOJA_KEY` é uma chave pública de loja obtida no bundle do site da
 plataforma (`lojaAuthJWT` no objeto de ambiente), mas **não é versionada**. A
-mesma chave atende Pinheiro, Diniz e Villefort e pode rotacionar quando a
-plataforma atualiza o bundle.
+mesma chave atende Pinheiro e Diniz e pode rotacionar quando a plataforma
+atualiza o bundle.
 
 `MERCADAPP_CLIENT_ID` é o `client_id` público do bundle do SPA da plataforma
 Mercadapp/Merconnect (veja [`docs/api/mercadapp.md`](docs/api/mercadapp.md)).
@@ -128,26 +149,14 @@ npx wrangler secret put VIPCOMMERCE_LOJA_KEY
 npx wrangler secret put MERCADAPP_CLIENT_ID
 ```
 
-> **Requisito operacional de `/api/basket`:** cada rede dispara 12 buscas na
-> cesta. Com as 15 redes implementadas e as duas chaves configuradas, uma
-> invocação única com todas as redes gera **~180–250 subrequests** (12 por
-> rede + token/login + termos alternativos limitados). O plano **Cloudflare
-> Workers Free limita a 50 subrequests por invocação**; o **Paid permite 1000**.
-> Por isso a página `/cesta` consulta em **lotes de até 3 redes por invocação**
-> (~36–40 subrequests por lote, dentro do Free) e mescla as respostas no
-> cliente; 9 redes = 3 lotes (30 unidades de rate limit) e 15 redes = 5 lotes
-> (50 unidades, dentro da cota de 60/min). Chamadas diretas a `/api/basket` com
-> muitas redes (ou sem `chains` e várias redes disponíveis) exigem Workers Paid;
-> no Free, passe `chains` com até 3 redes por chamada.
-
 | Variável | Padrão | Função |
 |---|---|---|
-| `ENABLE_REVERSE_API` | `true` | Liga os adapters Tier B (Mercadapp, Instabuy, Mateus e VipCommerce) |
+| `ENABLE_REVERSE_API` | `true` | Liga os adapters Tier B (Mercadapp, Instabuy, Mateus e VipCommerce) e a captura deles |
 | `RATE_LIMIT_ENABLED` | `true` | Liga o rate limit de entrada por cliente |
 | `HTTP_TIMEOUT` | `10` | Timeout por request, em segundos |
-| `BASKET_TIMEOUT` | `25` | Deadline por rede na cesta, em segundos (maior que o global de 20s) |
-| `MAX_PAGES` | `2` | Páginas por rede (50 itens VTEX, 20 no VipCommerce) |
-| `CACHE_TTL` | `300` | TTL do cache de busca, em segundos |
+| `BASKET_TIMEOUT` | `25` | Deadline por rede na captura/coleta da cesta, em segundos |
+| `MAX_PAGES` | `2` | Páginas por rede na busca ao vivo (50 itens VTEX etc.) |
+| `CACHE_TTL` | `300` | TTL do cache de busca/snapshot em segundos |
 | `CONTACT_EMAIL` | `contato@seudominio.com.br` | Contato no `User-Agent` |
 | `MATEUS_CITY_CODE` | `2304400` | Cidade usada para resolver a loja Mateus (Fortaleza/CE) |
 | `MATEUS_LATITUDE` | `-3.7319` | Latitude da praça Mateus |
@@ -156,6 +165,107 @@ npx wrangler secret put MERCADAPP_CLIENT_ID
 | `VIPCOMMERCE_LOJA_KEY` | vazio | Chave pública de loja do VipCommerce |
 | `MERCADAPP_CLIENT_ID` | vazio | `client_id` público do Mercadapp/Merconnect |
 | `MERCADAPP_ORIGIN` | vazio | Override opcional de `Origin`/`Referer`; padrão derivado do `baseUrl` da rede |
+| `SEARCH_LIVE_FALLBACK` | `true` | Permite busca ao vivo para termos não capturados no snapshot |
+| `CAPTURE_BATCH_SIZE` | `1` | Redes capturadas por tick de cron (1–2; 1 é o recomendado no Worker Free) |
+| `CAPTURE_RETENTION_DAYS` | `45` | Retenção de execuções antigas e histórico de preços (1–365 dias) |
+| `CAPTURE_MAX_ATTEMPTS` | `2` | Tentativas por rede na captura (1–4) |
+| `CAPTURE_MAX_SUBREQUESTS` | `40` | Orçamento de fetches de termos por rede/tick (inclui retries) |
+
+## Captura agendada e snapshots no D1
+
+### Cron e pipeline
+
+`wrangler.jsonc` configura:
+
+```jsonc
+"triggers": { "crons": ["*/10 6-8 * * *"] },
+"d1_databases": [{
+  "binding": "DB",
+  "database_name": "radar-preco-ce-db",
+  "database_id": "271ebb03-3ea3-4a0d-9796-8c075a0ac386",
+  "migrations_dir": "migrations"
+}]
+```
+
+`*/10 6-8 * * *` roda a cada 10 minutos entre 06:00 e 08:50 UTC =
+**03:00–05:50 no horário de Fortaleza (UTC-3)**, com 18 ticks por dia. O handler
+`scheduled` em `src/index.ts` chama `runScheduledCapture` (`src/capture.ts`) e
+nunca derruba o Worker (erros viram log JSON).
+
+A cada tick:
+
+1. Calcula a data local de Fortaleza e encontra/cria a execução do dia em
+   `capture_runs` (chave única por data).
+2. Enfileira em `capture_run_chains` as redes implementadas e disponíveis
+   (`searchableChains`: pula Tier C, redes sem chave e Tier B desligado).
+3. Reivindica um lote de `CAPTURE_BATCH_SIZE` redes pendentes (padrão **1**,
+   máximo 2) com atualização condicional `pending -> running` (idempotente).
+4. Para cada rede, executa a coleta de **12 itens da cesta + 5 termos
+   monitorados** (`leite integral 1l`, `arroz 5kg`, `detergente`, `café 500g`,
+   `coca cola 2l`), com termos fallback e embalagens equivalentes; o orçamento
+   padrão é **40 fetches por rede** (`CAPTURE_MAX_SUBREQUESTS`).
+5. Em falha transitória (rede/429/5xx), o `HttpClient` já faz retry com backoff
+   exponencial + jitter e o pipeline repete apenas itens/termos faltantes com
+   backoff exponencial + jitter, até `CAPTURE_MAX_ATTEMPTS` (padrão 2).
+6. Persiste produtos/preços atuais (`products`) e histórico
+   (`price_history`) **somente quando há mudança**, e a associação de termos do
+   snapshot (`capture_terms`/`capture_term_products`).
+7. Quando todas as redes estão em `done`/`error`, finaliza a execução
+   (`status = completed`, `completed_at`/`published_at`). Execuções incompletas
+   não sobrescrevem o último snapshot publicado.
+8. Aplica retenção (`CAPTURE_RETENTION_DAYS`, padrão 45): remove execuções
+   antigas (preservando o snapshot publicado mais recente) e histórico vencido.
+
+**Orçamento de subrequests (Worker Free = 50/invocação):** uma rede custa 17
+buscas primárias (12 cesta + 5 termos extras) + 1 token OAuth (Mercadapp,
+single-flight entre marcas) ou 1–2 chamadas de login/domínio (VipCommerce) ou
+1 resolução de loja (Mateus) + fallbacks/retries dentro do orçamento de 40
+fetches por rede. Com `CAPTURE_BATCH_SIZE=1` cabe com folga nos 50 subrequests
+do Free. Com 2 redes no mesmo tick o orçamento é dividido (20 fetches/rede) e
+pode pular termos extras; use lote 2 apenas com Workers Paid ou redes simples.
+Não há mais chamadas a catálogos por request de usuário em `/cesta`.
+
+### Migrações e scripts
+
+```bash
+npm run db:migrate          # wrangler d1 migrations apply radar-preco-ce-db --local
+npm run db:migrate:remote   # produção (aplicar pelo coordenador/dono)
+npm run db:migrate:staging  # ambiente staging
+```
+
+Schema em [`migrations/0001_snapshot_pipeline.sql`](migrations/0001_snapshot_pipeline.sql):
+`capture_runs` (execuções diárias e publicação), `capture_run_chains`
+(snapshot por rede, status/erro/tentativas, JSON da cesta), `products` (preços
+atuais por `chain_slug + product_key`), `price_history` (mudanças de preço por
+execução), `capture_terms` e `capture_term_products` (termos monitorados).
+
+### Leitura da API
+
+- **`GET /api/basket`** lê **somente** o snapshot concluído mais recente no D1:
+  nenhum adapter ou `fetch` externo é chamado. Aplica os mesmos filtros de
+  `chains` e `city`, recalcula ranking/parciais/economia a partir das redes
+  persistidas e devolve `source: "snapshot"`, `capturedAt`, `snapshotRunId` e
+  `quantityRule` (com `generatedAt` determinístico igual ao `publishedAt` do
+  snapshot, preservando `ETag`/`304`). Sem DB ou sem snapshot publicado responde
+  `503 snapshot_unavailable` com mensagem clara.
+- **`GET /api/search`** procura o termo normalizado (`normalizeName`) entre os
+  termos monitorados do snapshot. Se encontrado, monta a resposta (ranking,
+  produtos, insights) a partir dos produtos persistidos com
+  `source: "snapshot"` e `capturedAt`. Se o termo não foi capturado, usa a
+  busca ao vivo atrás de `SEARCH_LIVE_FALLBACK` (padrão `true`) e marca
+  `source: "live"`, `capturedAt: null`; com o fallback desligado responde
+  `503 snapshot_unavailable`.
+- **`GET /api/snapshot`** expõe o estado operacional (sem dados sensíveis):
+  `databaseAvailable`, `available`, `snapshotRunId`, `runDate`, `capturedAt`,
+  `publishedAt`, `lastRun` (status, iniciada/concluída, total/concluídas/erro/
+  pendentes/executando).
+- **`GET /api/chains`** lista as 20 redes (13 implementadas + 7 Tier C) com
+  disponibilidade e flags (`reverseEnabled`, `vipCommerceKeyConfigured`,
+  `mercappClientIdConfigured`/`mercappKeyConfigured`).
+
+Quem lê snapshot não paga o custo de catálogo: o custo de subrequests fica
+concentrado no cron (1 rede/tick) e o `/api/basket` responde rápido mesmo no
+Worker Free para todas as redes e filtros em uma única chamada.
 
 ## Deploy na Cloudflare
 
@@ -172,12 +282,13 @@ npx wrangler secret put MERCADAPP_CLIENT_ID
    npx wrangler secret put MERCADAPP_CLIENT_ID
    ```
 
-   Para expor `/api/basket` com a cesta completa em produção, use o plano
-   **Workers Paid** (limite de 1000 subrequests/invocação) ou restrinja as
-   redes consultadas via `chains`. Veja
-   [`docs/deploy/cloudflare.md`](docs/deploy/cloudflare.md).
+3. Aplique as migrações no D1 remoto (coordenador/dono):
 
-3. Faça o build e publique:
+   ```bash
+   npm run db:migrate:remote
+   ```
+
+4. Faça o build e publique:
 
    ```bash
    npm run deploy
@@ -185,33 +296,29 @@ npx wrangler secret put MERCADAPP_CLIENT_ID
 
 O `wrangler.jsonc` já configura:
 
-- Worker `radar-preco-ce` em `src/index.ts`;
+- Worker `radar-preco-ce` em `src/index.ts` (fetch + scheduled);
 - assets estáticos em `dist/`;
 - fallback de SPA para rotas do cliente;
-- binding `RATE_LIMITER` (60 unidades por minuto por cliente/localização);
+- binding D1 `DB` para `radar-preco-ce-db` (também no staging, mesmo ID);
+- Cron Trigger de madrugada `*/10 6-8 * * *`;
+- bindings `RATE_LIMITER` e `UPSTREAM_RATE_LIMITER`;
 - variáveis públicas em `vars`.
 
-O rate limit usa o binding nativo da Cloudflare. Se ele não existir (dev,
-testes ou preview sem configuração), o Worker cai para uma janela fixa em
-memória por isolate, suficiente para desenvolvimento mas não compartilhada
-entre isolates.
-
-O deploy também pode ser automatizado pelo workflow
-[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). Configure os
-secrets `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` no GitHub.
-
-Para staging, use `npm run deploy:staging` ou o workflow
-[`.github/workflows/deploy-staging.yml`](.github/workflows/deploy-staging.yml).
-O checklist completo de WAF, TLS, alertas, smoke test e rollback está em
+O primeiro deploy sem snapshot publicado deixa `/api/basket` em `503` até o
+primeiro ciclo de captura concluir (ou uma execução manual do scheduled). O
+deploy também pode ser automatizado pelo workflow
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). Para staging,
+use `npm run deploy:staging`. O checklist completo de WAF, TLS, D1, cron,
+alertas, smoke test e rollback está em
 [`docs/deploy/cloudflare.md`](docs/deploy/cloudflare.md).
 
 ### Observação sobre a rede da Cloudflare
 
-A versão Python usava `curl_cffi` com `impersonate` para compatibilidade TLS. No
-Workers usamos `fetch` nativo, sem impersonation. Alguns catálogos podem
+A versão Python usava `curl_cffi` com `impersonate` para compatibilidade TLS.
+No Workers usamos `fetch` nativo, sem impersonation. Alguns catálogos podem
 bloquear o egress compartilhado da Cloudflare; nesse caso, a rede aparece com
-erro no painel e as demais continuam funcionando. Não há contorno de captcha,
-challenge JS ou login.
+erro/parcial no snapshot e as demais continuam funcionando. Não há contorno de
+captcha, challenge JS ou login.
 
 ## API
 
@@ -219,163 +326,115 @@ challenge JS ou login.
 |---|---|
 | `GET /api/health` | Status do Worker |
 | `GET /api/chains` | Redes, disponibilidade e flags de configuração |
-| `GET /api/search?q=leite&chains=atacadao,saoluiz,mateus&reverse=1&pages=2` | Busca agregada |
-| `GET /api/basket?chains=atacadao,treichel&city=Fortaleza` | Cesta básica de 12 itens por rede |
+| `GET /api/snapshot` | Estado do último snapshot e da última execução de captura |
+| `GET /api/search?q=leite&chains=atacadao,saoluiz,mateus&reverse=1&pages=2` | Busca no snapshot (ou fallback ao vivo) |
+| `GET /api/basket?chains=atacadao,saoluiz&city=Fortaleza` | Cesta básica lida do snapshot |
 
-`GET /api/search` devolve o payload já normalizado: resultados por rede,
-produtos, ranking, resumo de mercado, insights, linhas da tabela e fontes.
-Quando a cota de entrada é excedida, a API responde `429` com o erro
-`rate_limited` e o header `Retry-After`. As respostas de busca incluem `ETag` e
-aceitam `If-None-Match` (retorno `304` sem corpo quando o payload não mudou).
+`GET /api/search` devolve o payload normalizado: resultados por rede, produtos,
+ranking, resumo de mercado, insights, linhas da tabela e fontes, além de
+`source`, `capturedAt` e `snapshotRunId`. Quando a cota de entrada é excedida, a
+API responde `429` com o erro `rate_limited` e o header `Retry-After`. As
+respostas incluem `ETag` e aceitam `If-None-Match` (`304` sem corpo).
 
-`GET /api/basket` aceita `chains` (opcional; padrão todas as redes implementadas
-e disponíveis; qualquer slug desconhecido ou fora do escopo retorna `400
-no_chains`) e `city` (opcional, máximo 80 caracteres, normalizada para a grafia
-canônica das cidades atendidas — Fortaleza, Caucaia, Horizonte e Aracati;
-cidade inválida retorna `400 invalid_city`). A cesta mantém **1 página por
-termo** (12 buscas primárias/rede) e no máximo 2 termos alternativos por item
-quando o principal não casa. Devolve `quantityRule`, `composition`, `ranking`
-(somente redes com 12/12 itens, do menor para o maior total), `partial`
-(cobertura parcial ou erro, com `total: null` e itens faltantes), `best`,
-`savingsVsNext`, `savingsVsWorst`, `partialOnly` e `message`. Cada item
-encontrado traz `price` (custo na quantidade-alvo), `packagePrice`,
-`packageSize`/`packageUnit`, `packageLabel`, `quantity`, `packagesLabel` (ex.:
-`5 × 1 kg` ou `0,4 × 500 g`), `unitPrice` e `equivalent`. Usa o mesmo
-cache/single-flight/ETag da busca (chave de cache normalizada com
-`normalizeName`), deadline próprio `BASKET_TIMEOUT=25s` por rede e consome 10
-unidades do rate limit de entrada. **A rota continua compatível para chamadas
-diretas com `chains` reduzido**; a SPA (`/cesta`, `web/client.ts`) é quem
-divide as redes disponíveis em lotes de até 3 por chamada e mescla `ranking`,
-`partial`, `best` e `savingsVsNext`/`savingsVsWorst` como se fosse uma resposta
-única — agrupamento necessário para caber no limite de 50 subrequests do
-Worker Free. Cada lote consome 10 unidades do rate limit; até 15 redes = 5
-lotes = 50 unidades, abaixo de 60/min por cliente.
+`GET /api/basket` aceita `chains` opcional (qualquer slug desconhecido ou fora
+do escopo retorna `400 no_chains`) e `city` opcional (máximo 80 caracteres,
+normalizada para a grafia canônica — Fortaleza, Caucaia, Horizonte e Aracati;
+cidade inválida retorna `400 invalid_city`). A resposta vem do snapshot
+publicada com `source: "snapshot"`, `capturedAt`, `snapshotRunId`,
+`quantityRule`, `composition`, `ranking`, `partial`, `best`,
+`savingsVsNext`, `savingsVsWorst`, `partialOnly` e `message`. Cada item traz
+`price` (custo na quantidade-alvo), `packagePrice`, `packageSize`/`packageUnit`,
+`packageLabel`, `quantity`, `packagesLabel`, `unitPrice` e `equivalent`. Sem
+snapshot/DB retorna `503 snapshot_unavailable`.
 
 ## Como funciona
 
 ```mermaid
 flowchart LR
-    U[Usuário] --> SPA[React + Vite]
-    SPA --> API[Hono no Worker]
-    API --> A[Aggregator]
-    A --> AT[Atacadão]
-    A --> T[Treichel]
-    A -.-> M[Mercadapp: São Luiz e regionais]
-    A -.-> RC[R Center Instabuy]
-    A -.-> P[Pinheiro]
-    A -.-> D[Diniz]
-    A -.-> GM[Grupo Mateus]
-    A -.-> V[Villefort]
-    A --> R[Matching + Ranking]
-    API --> B[Cesta básica]
-    B --> R
-    R --> API
+    CRON[Cron madrugada UTC 06-08] --> CAP[Pipeline de captura em lotes]
+    CAP -->|1 rede/tick + retries| EXT[Catálogos das redes]
+    CAP --> D1[(D1: snapshots, produtos, histórico)]
+    D1 --> API[Hono no Worker]
+    API --> SPA[React + Vite /cesta e /comparar]
 ```
 
-1. **Coleta** — um adapter por plataforma, escolhido por
-   `ChainConfig.platform` (VTEX, Mateus Mais, Instabuy, Mercadapp e
-   VipCommerce), em paralelo com `Promise.all`. Uma falha vira
-   `ChainResult.error` e não derruba a busca.
-2. **Normalização** — `src/units.ts` extrai o conteúdo total do nome e calcula
-   `preço / conteúdo` na unidade base. Pack sem quantidade explícita fica sem
-   preço unitário em vez de chutar.
-3. **Matching** — EAN exato primeiro; depois nome sem tamanho + mesmo
-   tamanho/unidade com `fuzzball` (≥85 agrupa; 60–84 agrupa com aviso).
-   Tamanhos diferentes nunca são agrupados.
-4. **Backfill** — se uma rede não informou o tamanho, o mesmo EAN de outra rede
-   preenche o dado.
-5. **Ranking** — ordena por preço unitário; sem unidade vai para o fim. O painel
-   destaca o menor geral, o menor por grupo e a economia do mesmo produto.
-6. **UI** — a SPA só apresenta. Nenhum HTTP de catálogo é feito no navegador.
-7. **Cesta básica** — `shared/basket.ts` define os 12 itens (arroz 5 kg, feijão
-   1 kg, óleo de soja 900 ml, açúcar 5 kg, café 500 g, leite integral 1 L,
-   macarrão 500 g, farinha 1 kg, ovos 12 un, pão 500 g, sal 1 kg e manteiga
-   200 g). `src/basket.ts` busca cada termo por rede (sequencialmente no mesmo
-   adapter para reaproveitar throttle/sessão), filtra por tokens de
-   nome/exclusão e aceita qualquer embalagem do mesmo tipo/unidade, calculando
-   o custo da quantidade-alvo pelo preço por unidade-base (`unitPrice ×
-   targetSize`). Em empate, prefere a embalagem exata. O parser trata
-   `dúzia`/`dz` como 12 un e produtos vendidos por `KG` como 1 kg; ovos com
-   contagem `COM 20`/`C10` são reconhecidos no matching. Se o termo principal
-   não casa, termos alternativos do item são consultados. A embalagem escolhida
-   fica explícita em `packagesLabel`/`quantity`/`equivalent`. Só entra no
-   ranking quem tem 12/12 itens; item ausente nunca vale zero e a rede vai para
-   `partial`. Na UI, `/cesta` busca em lotes de até 3 redes por invocação e
-   mescla ranking, parciais e economia no cliente (o endpoint direto continua
-   aceitando `chains`; lotes são para caber no Worker Free).
+1. **Captura** — `scheduled` agenda a execução do dia no D1 e processa 1 rede
+   por tick (configurável até 2), com 12 itens da cesta + 5 termos monitorados,
+   orçamento de fetches, retries e backoff exponencial/jitter.
+2. **Persistência incremental** — produtos atuais são upsertados só quando algo
+   muda; `price_history` registra apenas mudanças de preço; o snapshot JSON da
+   rede fica em `capture_run_chains`. A execução só é publicada quando todas as
+   redes terminam (`completed`).
+3. **Leitura** — `/api/basket` e `/api/search` (termos monitorados) leem o D1
+   sem chamar upstream; `/api/search` mantém fallback ao vivo opcional para
+   termos não capturados.
+4. **Normalização e matching** — `src/units.ts` extrai conteúdo total do nome
+   (`dúzia`/`dz`, `COM N`, `C10`, pão por `KG`, multipacks) e calcula preço por
+   unidade-base; matching cross-chain usa EAN exato e fuzzy sem cruzar tamanhos.
+5. **Cesta** — `shared/basket.ts` define os 12 itens; `src/basket.ts` casa o
+   menor custo para a quantidade-alvo pelo preço por unidade-base, aceitando
+   embalagens equivalentes e registrando a escolha em `packagesLabel`.
+6. **UI** — a SPA só apresenta; `/cesta` faz uma leitura rápida do snapshot e
+   exibe a data/hora da última captura (`capturedAt`), estados de
+   loading/erro/sem snapshot e `source`.
 
 ## Estrutura
 
 ```text
-src/index.ts                 entrada do Worker
+src/index.ts                 entrada do Worker (fetch + scheduled)
 src/app.ts                   rotas Hono e fallback da SPA
-src/service.ts               payload de busca para a UI
-src/config.ts                redes, flags, timeouts e disponibilidade
-src/http.ts                  fetch + timeout + retry + rate limit upstream
+src/service.ts               payload de busca (ao vivo ou a partir de resultados)
+src/capture.ts               pipeline de captura, retries, lote e retenção
+src/snapshot-store.ts        interface de repositório + implementação D1
+src/snapshot-service.ts      leitura/filtragem/assembly de snapshots
+src/config.ts                redes, flags, timeouts, captura e disponibilidade
+src/basket.ts                lógica da cesta + matching/ranking
+src/http.ts                  fetch + timeout + retry exponencial/jitter + rate limit
 src/rate-limit.ts            rate limit de entrada (binding + memória)
 src/single-flight.ts         coalescência de buscas concorrentes
 src/logger.ts                logs JSON para observabilidade
 src/units.ts                 parse de tamanho e preço unitário
 src/matching.ts              EAN + fuzzy + agrupamento
 src/insights.ts              cobertura, comparação e insights
-src/aggregator.ts            orquestração paralela + ranking
-src/basket.ts                serviço da cesta básica + matching/ranking
 src/cache.ts                 Cache API + memória por isolate
-src/adapters/vtex.ts         Tier A
+src/adapters/vtex.ts         Tier A (Atacadão)
 src/adapters/instabuy.ts     Tier B (R Center Supermercados)
 src/adapters/mercadapp.ts    Tier B (São Luiz e regionais Mercadapp)
 src/adapters/mateus.ts       Tier B (Mateus Mais)
-src/adapters/vipcommerce.ts  Tier B (Pinheiro, Diniz e Villefort)
+src/adapters/vipcommerce.ts  Tier B (Pinheiro e Diniz)
 shared/types.ts              tipos compartilhados entre Worker e SPA
 shared/basket.ts             composição da cesta básica (12 itens)
+shared/terms.ts              termos monitorados (cesta + sugestões)
+migrations/                  schema SQLite/D1
 web/                         React + Vite
-tests/                       testes offline (Vitest)
+tests/                       testes offline (Vitest) + fake em memória do D1
 docs/api/                    registro de APIs descobertas
 legacy-python/               versão Python/Streamlit preservada
 ```
 
-## Desempenho
+## Desempenho e orçamento de subrequests
 
-- As redes rodam em paralelo no Worker; o tempo total é o da rede mais lenta,
-  não a soma de todas.
-- Cada rede respeita **2 req/s** (intervalo de 500 ms) entre páginas e chamadas
-  de autenticação. É uma escolha de compliance, não um gargalo acidental.
-- O binding `UPSTREAM_RATE_LIMITER` reforça esse limite entre isolates na mesma
-  localização (20 chamadas/10 s por rede). O throttle local continua cobrindo
-  dev/testes sem binding.
-- A API tem rate limit de entrada de **60 unidades por minuto por cliente**;
-  `/api/search` consome 5 unidades, `/api/basket` consome 10 e as rotas baratas
-  consomem 1. Acima do limite a resposta é `429` com `Retry-After`.
-- VipCommerce faz domínio + login + busca. A sessão fica em cache por isolate
-  por até 10 minutos, então buscas seguintes com outros termos são mais rápidas.
-- Mercadapp faz um único token OAuth por isolate/client_id (válido por ~1h,
-  single-flight no cold start entre as 8 marcas) e busca por loja; o token é
-  anônimo e só fica em memória.
-- Grupo Mateus faz lookup de loja + busca; a loja resolvida fica em cache.
-- A mesma busca fica 5 minutos no cache. Respostas com erro ficam no máximo
-  60 segundos, para não segurar um 403/422 antigo.
-- A cesta dispara **12 buscas primárias por rede** (uma por item), sempre com
-  **1 página por termo** (12 requests/rede) e cache/single-flight próprios no
-  endpoint. Termos alternativos só entram quando o item não casa no termo
-  principal (máximo 2 extras por item; ex.: `ovo` para ovos no VTEX do
-  Atacadão). As redes rodam em paralelo, mas os itens de cada rede rodam em
-  sequência no mesmo adapter para respeitar o throttle de 2 req/s. O deadline
-  da cesta é **25s por rede** (`BASKET_TIMEOUT`), maior que o global de 20s,
-  para não cortar redes que precisem de fallback.
-- **Orçamento de subrequests da cesta:** cada rede consome ~12 subrequests
-  (+ token/login e fallbacks limitados). Com as 15 redes implementadas e as
-  duas chaves configuradas, uma invocação única com todas as redes pode gerar
-  **~180–250 subrequests**; o limite do Workers **Free é 50
-  subrequests/invocação** e o **Paid é 1000**. A página `/cesta` resolve isso
-  carregando em paralelo **lotes de até 3 redes por invocação** (~36–40
-  subrequests/lote) e mesclando as respostas no navegador; 3 lotes = 30
-  unidades e 5 lotes = 50 unidades do rate limit de 60/min por cliente.
-  Chamadas diretas a `/api/basket` com muitas redes continuam exigindo Workers
-  Paid; no Free, use `chains` com até 3 redes por chamada. O cache de 5 min e
-  o rate limit de entrada (10 unidades por request) ajudam a conter chamadas
-  repetidas.
-- `MAX_PAGES=1` acelera a coleta, mas reduz a profundidade por rede (a cesta
-  já usa sempre 1 página por termo).
+- **Requisições de usuário:** `/api/basket` e `/api/search` (snapshot) leem o
+  D1 — não chamam catálogos. `/cesta` faz uma única chamada para todas as redes
+  e filtros, com cache de resposta curto e ETag/304; não há mais lotes no
+  navegador.
+- **Busca ao vivo (fallback):** só roda para termos não capturados quando
+  `SEARCH_LIVE_FALLBACK=true`; respeita `HTTP_TIMEOUT`, throttle de 2 req/s por
+  rede, `UPSTREAM_RATE_LIMITER` e retries exponenciais com jitter.
+- **Cron:** 1 rede/tick custa 17 buscas primárias + token/login/resolução de
+  loja (1–3) + fallbacks/retries dentro de `CAPTURE_MAX_SUBREQUESTS=40`,
+  cabendo no limite de **50 subrequests/invocação do Workers Free** (Paid:
+  1000). O cron tem 18 ticks entre 03:00 e 05:50 (Fortaleza), suficientes para
+  as 13 redes com folga. `CAPTURE_BATCH_SIZE=2` divide o orçamento por rede e
+  é recomendado apenas no Paid.
+- **Rate limit de entrada:** 60 unidades/min por cliente/localização;
+  `/api/search` custa 5, `/api/basket` custa 10 e rotas baratas custam 1.
+  Acima disso `429` com `Retry-After`.
+- **Cache:** busca/snapshot ficam em cache por `CACHE_TTL=300s` (erros por até
+  60s); respostas snapshot são versionadas por `snapshotRunId`.
+- **Mercadapp:** um token OAuth por isolate/client_id (single-flight entre as
+  8 marcas), sem persistir token; Origin/Referer derivado do `baseUrl` de cada
+  marca.
 
 ## Testes e qualidade
 
@@ -389,63 +448,58 @@ npm run test:smoke    # sobe wrangler dev e valida runtime/assets/headers
 npm run check         # lint + typecheck + coverage + build + smoke
 ```
 
-Os testes são 100% offline: usam fakes de cliente HTTP e fixtures inline. O CI
-roda Node 22, Biome, typecheck, testes com cobertura, build e smoke test do
-Worker. Os thresholds atuais são 75% statements, 65% branches, 70% functions e
-80% lines.
+Os testes são 100% offline: usam fakes de cliente HTTP, adapters falsos e um
+fake em memória do repositório de snapshots (`tests/memory-store.ts`). Cobrem
+ticks sucessivos até finalizar execução, claim/lote, retry/backoff, erro
+parcial/definitivo, idempotência, upsert incremental/histórico, retenção,
+`/api/basket` lendo snapshot sem chamadas externas, `/api/search` snapshot vs.
+fallback, `/api/snapshot`, valores de snapshot ausente/DB ausente e UI/rotas.
+O CI roda Node 22, Biome, typecheck, cobertura, build e smoke. Thresholds:
+75% statements, 65% branches, 70% functions e 80% lines.
 
 ## Limitações conhecidas
 
-- Preço de catálogo público pode variar por loja/CEP.
-- Não inclui preço de clube, assinatura ou fidelidade.
-- A cobertura depende do catálogo público de cada rede.
-- Itens sem tamanho identificado aparecem na tabela, mas ficam fora do ranking
-  por unidade.
-- Correspondências fuzzy são sinalizadas; confira o produto antes de comprar.
+- Preço do snapshot é o da captura da madrugada (madrugada de Fortaleza); pode
+  variar ao longo do dia, por loja/CEP, e não inclui clube/fidelidade.
+- Enquanto não houver snapshot concluído (ou se o D1 estiver indisponível),
+  `/api/basket` responde `503 snapshot_unavailable` e a UI mostra erro amigável
+  com botão de tentar novamente.
+- O catálogo online varia por rede/loja; itens ausentes ficam como `partial`
+  com `total: null` e nunca entram como zero.
+- Termos não monitorados em `/api/search` usam fallback ao vivo (se habilitado);
+  com `SEARCH_LIVE_FALLBACK=false` retornam `503 snapshot_unavailable`.
 - Tier B é experimental e vem habilitado por padrão; pode ser desligado com
   `ENABLE_REVERSE_API=false`.
-- Pinheiro, Diniz e Villefort dependem da chave pública de loja do VipCommerce,
-  configurada por `VIPCOMMERCE_LOJA_KEY` e não versionada. Essa chave pode
-  rotacionar quando a plataforma atualiza o bundle.
-- As redes Mercadapp/Merconnect (São Luiz e regionais) dependem do
-  `client_id` público configurado em `MERCADAPP_CLIENT_ID`, também não
-  versionado e sujeito a rotação. O token OAuth é anônimo e fica em memória.
-  Sortimento e preço variam por loja/marca; algumas lojas não têm todos os
-  tamanhos da cesta no catálogo online.
-- R Center usa Instabuy/IBEcom com o ObjectId público da loja no header
-  `X-IB-Store-Id` e `Origin`/`Referer` da vitrine. O host
-  `api.ibecom.com.br` está atrás do Cloudflare e pode devolver challenge/403
-  (`cf-mitigated: challenge` ou página “Sorry, you have been blocked”) de forma
-  intermitente conforme o egress; não é erro de storeId e a falha fica isolada.
-- O egress da Cloudflare ou local pode ser bloqueado por alguma rede; a falha é
-  isolada por fonte, inclusive na cesta.
-- A cesta só ranqueia redes com 12/12 itens. Embalagens equivalentes do mesmo
-  tipo/unidade são aceitas pelo preço por unidade-base (inclusive fracionárias,
-  como 0,4 × 500 g para 200 g); tamanhos de unidade diferente (ex.: pó vs.
-  líquido) não entram. Se nenhuma rede completar, a resposta marca `partialOnly`
-  e lista as parciais por cobertura, sem total fechado.
+- Pinheiro e Diniz dependem de `VIPCOMMERCE_LOJA_KEY`; as 8 redes Mercadapp
+  dependem de `MERCADAPP_CLIENT_ID`; as chaves públicas podem rotacionar.
+- R Center (Instabuy) pode responder challenge/403 intermitente do Cloudflare
+  conforme o egress; a falha fica isolada na rede/snapshot.
 - Tier C (Assaí, Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa,
-  Frangolândia e Centerbox) não tem catálogo público viável de preços; ficam
-  visíveis como fora do pool com o motivo documentado.
+  Frangolândia e Centerbox) não tem catálogo público viável de preços.
+- Atacadão Treichel (RS) e Villefort (MG/GO) foram removidos por não operarem
+  no Ceará; GBarbosa fechou as lojas do CE em out/2026.
 
 ## Compliance
 
 - Apenas endpoints públicos e uso anônimo.
-- Cache de 5 minutos e rate limit de 2 req/s por rede.
-- Rate limit de entrada por cliente para evitar que a API pública amplifique
-  requests contra os catálogos.
-- Nenhum token, cookie ou segredo no repositório.
-- Nenhum dado pessoal é armazenado.
+- Captura agendada em horário de baixo uso, 1 rede por tick, throttle de
+  2 req/s por rede, orçamento de subrequests e cache de leitura.
+- Rate limit de entrada por cliente para evitar abuso da API.
+- Nenhum token, cookie ou segredo no repositório; `VIPCOMMERCE_LOJA_KEY` e
+  `MERCADAPP_CLIENT_ID` ficam em secrets, e tokens OAuth/sessões ficam apenas em
+  memória do isolate.
+- Nenhum dado pessoal é armazenado; o D1 guarda apenas catálogo/preços.
 - Se uma rede bloquear de forma consistente, ela deve ser removida ou desligada
   em vez de contornada.
-- São Luiz e regionais Mercadapp, R Center, Pinheiro, Diniz, Villefort e Grupo
-  Mateus usam endpoints anônimos do próprio front-end, atrás de feature flag;
-  não há login de cliente, token de usuário ou contorno de proteção.
+- São Luiz e regionais Mercadapp, R Center, Pinheiro, Diniz e Grupo Mateus usam
+  endpoints anônimos do próprio front-end, atrás de feature flag; não há login
+  de cliente, token de usuário ou contorno de proteção.
 
 ## Roadmap
 
-- [ ] Histórico de preços em D1/KV e alertas.
+- [ ] Histórico de preços público e alertas (já há histórico interno em D1).
 - [x] Comparação de cesta básica (`/cesta` e `GET /api/basket`).
+- [x] Captura agendada de madrugada com snapshot em D1 (Cloudflare D1 + Cron).
 - [ ] Páginas públicas por produto, com SEO.
 - [ ] Expansão opcional para outras praças do Nordeste.
 - [ ] Adapter do Assaí somente com API de parceiro/feed oficial.

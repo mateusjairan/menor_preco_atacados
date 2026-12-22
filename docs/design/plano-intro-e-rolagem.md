@@ -222,7 +222,7 @@ Não usar `autoFocus`: em mobile, abrir o teclado sozinho atrapalha a leitura da
 Renderizar as redes implementadas como texto simples:
 
 ```text
-Atacadão · São Luiz · Super Lagoa · Carnaúba · R Center · Pinheiro · Diniz · Grupo Mateus · Villefort · Atacadão Treichel
+Atacadão · São Luiz · Super Lagoa · Carnaúba · R Center · Pinheiro · Diniz · Grupo Mateus
 ```
 
 - Fonte: `chains.filter((chain) => chain.implemented)`.

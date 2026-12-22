@@ -8,7 +8,7 @@ import { type ChainConfig, TIER_B } from "../../src/config";
 import type { HttpClientLike, QueryParams } from "../../src/http";
 import { makeConfig } from "../helpers";
 
-const CHAIN = TIER_B.find((chain) => chain.slug === "villefort")!;
+const CHAIN = TIER_B.find((chain) => chain.slug === "pinheiro")!;
 
 beforeEach(() => {
   clearVipCommerceSessions();
@@ -52,12 +52,12 @@ function makeClient(): FakeClient {
       success: true,
       data: {
         id: 78,
-        nome: "Villefort",
+        nome: "Pinheiro",
         ativo: true,
         organizacao: {
-          id: 120,
-          nome: "Villefort",
-          enderecoServidor: "villefortentrega.com.br",
+          id: 180,
+          nome: "Pinheiro",
+          enderecoServidor: "lojaonline.pinheirosupermercado.com.br",
         },
       },
     },
@@ -115,10 +115,12 @@ describe("VipCommerceAdapter", () => {
     const loginCall = client.postCalls[0];
     if (!loginCall) throw new Error("login da loja não foi chamado");
     expect((loginCall[1] as { domain: string }).domain).toBe(
-      "villefortentrega.com.br",
+      "lojaonline.pinheirosupermercado.com.br",
     );
-    expect(client.headers.OrganizationId).toBe("120");
-    expect(client.headers.DomainKey).toBe("villefortentrega.com.br");
+    expect(client.headers.OrganizationId).toBe("180");
+    expect(client.headers.DomainKey).toBe(
+      "lojaonline.pinheirosupermercado.com.br",
+    );
     expect(client.headers.Authorization?.startsWith("Bearer ")).toBe(true);
 
     const leite = products.find((product) => product.packageUnit === "l");
@@ -159,7 +161,7 @@ describe("VipCommerceAdapter", () => {
         nome: "Loja teste",
         ativo: true,
         organizacao: {
-          id: 120,
+          id: 180,
           nome: "Loja teste",
           enderecoServidor: "servidor-interno.example",
         },
@@ -175,7 +177,9 @@ describe("VipCommerceAdapter", () => {
 
     const firstGet = client.getCalls[0];
     if (!firstGet) throw new Error("resolução de domínio não foi chamada");
-    expect(firstGet[0].endsWith("/dominio/villefortentrega.com.br")).toBe(true);
+    expect(
+      firstGet[0].endsWith("/dominio/lojaonline.pinheirosupermercado.com.br"),
+    ).toBe(true);
 
     const loginCall = client.postCalls[0];
     if (!loginCall) throw new Error("login da loja não foi chamado");

@@ -1,7 +1,7 @@
 # VipCommerce — Tier B (experimental)
 
-Redes alvo no escopo do Ceará: **Villefort**, **Pinheiro (Bom Vizinho)** e
-**Diniz**, todas implementadas.
+Redes alvo no escopo do Ceará: **Pinheiro (Bom Vizinho)** e **Diniz**, ambas
+implementadas. Villefort (MG/GO) foi removida por não operar no Ceará.
 
 ## Arquitetura
 
@@ -18,7 +18,6 @@ Base: `https://services.vipcommerce.com.br/api-admin/v1`.
 ## Fluxo implementado
 
 1. **Domínio:** o host da vitrine resolve para organização/filial.
-   - Villefort: `villefortentrega.com.br` → organização `120`
    - Pinheiro: `lojaonline.pinheirosupermercado.com.br` → organização `180`
    - Diniz: `dinizsupermercados.com.br` → organização `94`
 2. **Login anônimo:** usuário `loja` + chave pública de cliente do bundle.
@@ -44,8 +43,8 @@ Sem a chave, o adapter falha com mensagem clara.
 
 No bundle público da loja, o objeto de ambiente expõe `lojaUser` (`"loja"`) e
 `lojaAuthJWT` (o valor usado como `VIPCOMMERCE_LOJA_KEY`). A mesma chave atende
-Villefort, Pinheiro e Diniz. Como o bundle pode ser atualizado pela plataforma,
-a chave pode rotacionar: se o login passar a falhar, reextraia o valor atual.
+Pinheiro e Diniz. Como o bundle pode ser atualizado pela plataforma, a chave
+pode rotacionar: se o login passar a falhar, reextraia o valor atual.
 
 Em desenvolvimento, coloque a chave em `.dev.vars`. Em produção, use:
 
@@ -69,7 +68,6 @@ npx wrangler secret put VIPCOMMERCE_LOJA_KEY
 
 ## Status
 
-- **Villefort:** ✅ experimental, validado ao vivo com busca por `leite`.
 - **Pinheiro:** ✅ experimental, validado ao vivo com `leite`, `arroz` e `coca cola`.
 - **Diniz:** ✅ experimental, validado ao vivo com `leite` no domínio
   `dinizsupermercados.com.br` (organização `94`).
