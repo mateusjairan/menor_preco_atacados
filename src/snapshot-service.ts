@@ -17,7 +17,10 @@ export function filterSnapshotChains(
   snapshot: PublishedSnapshot,
   options: { chainSlugs?: string[] | null; city?: string | null } = {},
 ): BasketChainResult[] {
-  let chains = snapshot.chains;
+  // Snapshots antigos podem conter redes removidas ou fora do pool atual.
+  let chains = snapshot.chains.filter(
+    (chain) => CHAINS_BY_SLUG.get(chain.chainSlug)?.implemented === true,
+  );
   if (options.chainSlugs && options.chainSlugs.length > 0) {
     const wanted = new Set(options.chainSlugs);
     chains = chains.filter((chain) => wanted.has(chain.chainSlug));

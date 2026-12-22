@@ -307,8 +307,8 @@ describe("renderização da SPA", () => {
       "/api/basket?city=Fortaleza",
     );
     expect(
-      buildBasketQuery({ chains: ["atacadao", "rcenter"], city: "Fortaleza" }),
-    ).toBe("/api/basket?chains=atacadao%2Crcenter&city=Fortaleza");
+      buildBasketQuery({ chains: ["atacadao", "pinheiro"], city: "Fortaleza" }),
+    ).toBe("/api/basket?chains=atacadao%2Cpinheiro&city=Fortaleza");
   });
 
   it("renderiza BasketPage isoladamente", () => {

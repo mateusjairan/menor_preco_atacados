@@ -787,7 +787,6 @@ describe("resolveBasketChains", () => {
       "minibox",
       "fortali",
       "cumbuco",
-      "rcenter",
       "pinheiro",
       "diniz",
       "mateus",
@@ -801,7 +800,6 @@ describe("resolveBasketChains", () => {
       "carnauba",
       "araripe",
       "fortali",
-      "rcenter",
       "pinheiro",
       "diniz",
       "mateus",
@@ -819,7 +817,7 @@ describe("resolveBasketChains", () => {
     const chains = resolveBasketChains(config).map((chain) => chain.slug);
     expect(chains).not.toContain("saoluiz");
     expect(chains).not.toContain("superlagoa");
-    expect(chains).toContain("rcenter");
+    expect(chains).not.toContain("rcenter");
     expect(chains).toContain("mateus");
   });
 });

@@ -23,7 +23,6 @@ describe("escopo Ceará", () => {
       "minibox",
       "fortali",
       "cumbuco",
-      "rcenter",
       "pinheiro",
       "diniz",
       "mateus",
@@ -39,7 +38,8 @@ describe("escopo Ceará", () => {
     ]);
   });
 
-  it("remove GBarbosa, Treichel (RS), Villefort (MG/GO) e redes de outros estados", () => {
+  it("remove GBarbosa, Treichel (RS), Villefort (MG/GO), R Center e redes de outros estados", () => {
+    expect(CHAINS_BY_SLUG.has("rcenter")).toBe(false);
     expect(CHAINS_BY_SLUG.has("gbarbosa")).toBe(false);
     expect(CHAINS_BY_SLUG.has("treichel")).toBe(false);
     expect(CHAINS_BY_SLUG.has("villefort")).toBe(false);
@@ -87,18 +87,11 @@ describe("escopo Ceará", () => {
     }
   });
 
-  it("inclui R Center no Instabuy com a loja de referência Messejana", () => {
-    const rcenter = CHAINS_BY_SLUG.get("rcenter");
-    expect(rcenter).toBeDefined();
-    expect(rcenter?.name).toBe("R Center Supermercados");
-    expect(rcenter?.platform).toBe("instabuy");
-    expect(rcenter?.implemented).toBe(true);
-    expect(rcenter?.storeId).toBe("6997527b384557fd9a27d83a");
-    expect(rcenter?.baseUrl).toBe(
-      "https://messejana.rcentersupermercado.com.br",
+  it("não mantém rede Instabuy ativa no pool", () => {
+    const implementedInstabuy = TIER_B.filter(
+      (chain) => chain.platform === "instabuy" && chain.implemented,
     );
-    expect(rcenter?.city).toBe("Fortaleza");
-    expect(rcenter?.marketName).toBe("Messejana");
+    expect(implementedInstabuy).toEqual([]);
   });
 
   it("habilita a Diniz no VipCommerce", () => {
@@ -109,18 +102,14 @@ describe("escopo Ceará", () => {
     expect(diniz?.baseUrl).toBe("https://www.dinizsupermercados.com.br");
   });
 
-  it("sem chaves, mantém Atacadão, R Center e Mateus disponíveis", () => {
+  it("sem chaves, mantém Atacadão e Mateus disponíveis", () => {
     const chains = searchableChains(
       makeConfig({ VIPCOMMERCE_LOJA_KEY: "", MERCADAPP_CLIENT_ID: "" }),
     );
-    expect(chains.map((chain) => chain.slug)).toEqual([
-      "atacadao",
-      "rcenter",
-      "mateus",
-    ]);
+    expect(chains.map((chain) => chain.slug)).toEqual(["atacadao", "mateus"]);
   });
 
-  it("com chave Mercadapp e sem VipCommerce, disponibiliza 11 redes", () => {
+  it("com chave Mercadapp e sem VipCommerce, disponibiliza 10 redes", () => {
     const chains = searchableChains(
       makeConfig({
         VIPCOMMERCE_LOJA_KEY: "",
@@ -137,12 +126,11 @@ describe("escopo Ceará", () => {
       "minibox",
       "fortali",
       "cumbuco",
-      "rcenter",
       "mateus",
     ]);
   });
 
-  it("com as duas chaves, disponibiliza as 13 redes implementadas", () => {
+  it("com as duas chaves, disponibiliza as 12 redes implementadas", () => {
     const chains = searchableChains(
       makeConfig({
         VIPCOMMERCE_LOJA_KEY: "chave-de-teste",
@@ -159,7 +147,6 @@ describe("escopo Ceará", () => {
       "minibox",
       "fortali",
       "cumbuco",
-      "rcenter",
       "pinheiro",
       "diniz",
       "mateus",
@@ -208,9 +195,9 @@ describe("escopo Ceará", () => {
     expect(saoLuiz?.requiresKey).toBe(true);
     expect(saoLuiz?.reason).toContain("MERCADAPP_CLIENT_ID");
 
-    const rcenter = infos.find((chain) => chain.slug === "rcenter");
-    expect(rcenter?.available).toBe(true);
-    expect(rcenter?.requiresKey).toBe(false);
+    const mateus = infos.find((chain) => chain.slug === "mateus");
+    expect(mateus?.available).toBe(true);
+    expect(mateus?.requiresKey).toBe(false);
 
     const pinheiro = infos.find((chain) => chain.slug === "pinheiro");
     expect(pinheiro?.requiresKey).toBe(true);

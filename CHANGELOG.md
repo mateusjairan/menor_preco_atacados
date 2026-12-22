@@ -2,6 +2,15 @@
 
 ## Não lançado
 
+- Remove o **R Center Supermercados** do pool ativo por decisão do dono, pois
+  a rede usa proteção anti-bot/challenge Cloudflare difícil de contornar (fora
+  do escopo de compliance). O pool ativo fica com **12 redes implementadas**
+  (Atacadão, 8 Mercadapp, Pinheiro, Diniz e Grupo Mateus) + 7 Tier C, e
+  `/api/chains` deixa de listar `rcenter`. `filterSnapshotChains` passa a
+  considerar apenas redes existentes e `implemented` na configuração atual,
+  então snapshots antigos no D1 com `rcenter` deixam de expor a rede sem
+  limpeza do banco. O adapter Instabuy/IBEcom permanece como plataforma
+  suportada, sem rede ativa.
 - Migra a cesta e a busca para **snapshot agendado em Cloudflare D1**:
   `migrations/0001_snapshot_pipeline.sql` (execuções, snapshot por rede,
   produtos, histórico de preços e termos), Cron `*/10 6-8 * * *` (madrugada em
@@ -15,7 +24,7 @@
   `GET /api/snapshot`; `/cesta` volta a fazer uma única chamada rápida (sem
   lotes no cliente) e exibe a data da captura.
 - Adiciona `npm run seed:snapshot` (`scripts/seed-snapshot.mjs`): pipeline
-  inicial local que cria um snapshot publicado de demonstração para as 13 redes
+  inicial local que cria um snapshot publicado de demonstração para as 12 redes
   no D1 local (`.wrangler/state`), com produtos, termos, histórico e snapshot
   JSON, sem chamadas externas e sem tocar em bancos remotos.
 - Correções de QA do pipeline/snapshot: orçamento **real** de 42 subrequests
@@ -38,8 +47,8 @@
 - Corrige o escopo cearense: remove **Atacadão Treichel** (Pelotas/RS) e
   **Villefort** (MG/GO) do pool, dos testes, docs e da captura/snapshot; ficam
   documentados como fora do CE junto com GBarbosa/Mercantil/Hiperideal/
-  Nordestão. Pool ativo: 13 redes (Atacadão, 8 Mercadapp, R Center, Pinheiro,
-  Diniz e Grupo Mateus) + 7 Tier C.
+  Nordestão. Pool ativo: 12 redes (Atacadão, 8 Mercadapp, Pinheiro, Diniz e
+  Grupo Mateus) + 7 Tier C.
 - Hardening da cesta após QA: deadline próprio `BASKET_TIMEOUT=25s` por rede,
   páginas fixas em 1, fallback limitado a 2 termos extras, documentação do
   custo de ~180–250 subrequests por invocação (Free 50 vs Paid 10.000), cidade

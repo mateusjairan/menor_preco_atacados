@@ -24,15 +24,13 @@ apenas como referência histórica. A aplicação ativa é a JavaScript.
 
 ## Escopo: Ceará
 
-O projeto mantém **13 redes implementadas com operação no Ceará**:
+O projeto mantém **12 redes implementadas com operação no Ceará**:
 
 - **Atacado:** Atacadão (VTEX, rede nacional com lojas no CE).
 - **Mercadapp/Merconnect:** São Luiz/Mercadinhos São Luiz (Fortaleza),
   Super Lagoa (Fortaleza), Carnaúba (Fortaleza), Araripe (Fortaleza),
   Moranguinho (Horizonte), Super MiniBox (Aracati), Armazém Fortali
   (Fortaleza) e Super Cumbuco (Caucaia).
-- **Instabuy:** R Center Supermercados (loja de referência Messejana,
-  Fortaleza).
 - **VipCommerce:** Pinheiro/Bom Vizinho e Diniz (ambos CE).
 - **Mateus Mais:** Grupo Mateus/Mix Mateus (lojas no CE).
 
@@ -46,6 +44,8 @@ Ficaram fora do pool por **não operarem no Ceará / não terem catálogo viáve
 - **Mercantil Atacado** e **Hiperideal:** operação na Bahia.
 - **Nordestão:** operação no Rio Grande do Norte e Paraíba.
 - **Extra:** stack Next.js/Casas Bahia, fora do escopo.
+- **R Center Supermercados:** removido por usar proteção anti-bot/challenge
+  Cloudflare difícil de contornar (fora do escopo de compliance).
 
 Tier C (`implemented: false`, `access: "unsupported"`), exibidas como fora do
 pool com motivo em `/api/chains` e no seletor:
@@ -86,7 +86,7 @@ pool com motivo em `/api/chains` e no seletor:
 | Tier | Redes | Situação |
 |---|---|---|
 | A — API pública VTEX | Atacadão | Homologado |
-| B — API reversa | Mercadapp/Merconnect (8 redes); R Center (Instabuy); Pinheiro e Diniz (VipCommerce); Grupo Mateus (Mateus Mais) | Experimental, habilitado por padrão |
+| B — API reversa | Mercadapp/Merconnect (8 redes); Pinheiro e Diniz (VipCommerce); Grupo Mateus (Mateus Mais) | Experimental, habilitado por padrão |
 | C — fora do escopo | Assaí, Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa, Frangolândia e Centerbox | Sem catálogo público viável; motivo em `/api/chains` |
 
 As fontes Tier B podem ser desligadas com `ENABLE_REVERSE_API=false`. As fontes
@@ -158,7 +158,7 @@ npx wrangler secret put MERCADAPP_CLIENT_ID
 
 | Variável | Padrão | Função |
 |---|---|---|
-| `ENABLE_REVERSE_API` | `true` | Liga os adapters Tier B (Mercadapp, Instabuy, Mateus e VipCommerce) e a captura deles |
+| `ENABLE_REVERSE_API` | `true` | Liga os adapters Tier B (Mercadapp, Mateus e VipCommerce) e a captura deles; o adapter Instabuy permanece suportado sem rede ativa |
 | `RATE_LIMIT_ENABLED` | `true` | Liga o rate limit de entrada por cliente |
 | `HTTP_TIMEOUT` | `10` | Timeout por request, em segundos |
 | `BASKET_TIMEOUT` | `25` | Deadline por rede na captura/coleta da cesta, em segundos |
@@ -246,7 +246,7 @@ execução/lote/gravação/status) e o HTTP fica com ~25 no início da rede (at�
 nominais, descontado o D1 já consumido no tick). Cada tentativa HTTP
 conta, inclusive retries internos do `HttpClient` e chamadas de
 auth/token/login/resolução de loja; não é possível prometer “folga” para
-capturar todas as 13 redes/retries no Free. Quando o orçamento acaba, os termos
+capturar todas as 12 redes/retries no Free. Quando o orçamento acaba, os termos
 restantes ficam como erro/ausentes e a rede pode ficar parcial. Para captura
 completa com retries e lote 2, recomenda-se **Workers Paid** e subir
 `CAPTURE_MAX_SUBREQUESTS` (até 1000 pelo clamp; o limite Paid é 10.000). O cron
@@ -294,7 +294,7 @@ execução), `capture_terms` e `capture_term_products` (termos monitorados).
   `databaseAvailable`, `available`, `snapshotRunId`, `runDate`, `capturedAt`,
   `publishedAt`, `lastRun` (status, iniciada/concluída, total/concluídas/erro/
   pendentes/executando).
-- **`GET /api/chains`** lista as 20 redes (13 implementadas + 7 Tier C) com
+- **`GET /api/chains`** lista as 19 redes (12 implementadas + 7 Tier C) com
   disponibilidade e flags (`reverseEnabled`, `vipCommerceKeyConfigured`,
   `mercappClientIdConfigured`/`mercappKeyConfigured`).
 
@@ -437,7 +437,7 @@ src/matching.ts              EAN + fuzzy + agrupamento
 src/insights.ts              cobertura, comparação e insights
 src/cache.ts                 Cache API + memória por isolate
 src/adapters/vtex.ts         Tier A (Atacadão)
-src/adapters/instabuy.ts     Tier B (R Center Supermercados)
+src/adapters/instabuy.ts     Tier B (plataforma suportada sem rede ativa)
 src/adapters/mercadapp.ts    Tier B (São Luiz e regionais Mercadapp)
 src/adapters/mateus.ts       Tier B (Mateus Mais)
 src/adapters/vipcommerce.ts  Tier B (Pinheiro e Diniz)
@@ -468,7 +468,7 @@ legacy-python/               versão Python/Streamlit preservada
   **Paid** permite **10.000 subrequests/invocação**. O orçamento deixa margem
   de 8 sob 50, mas não garante captura completa no Free em redes com falhas;
   para captura completa com retries/lote 2, use Workers Paid e suba o orçamento.
-  O cron tem 18 ticks entre 03:00 e 05:50 (Fortaleza), suficientes para as 13
+  O cron tem 18 ticks entre 03:00 e 05:50 (Fortaleza), suficientes para as 12
   redes em ticks separados. `CAPTURE_BATCH_SIZE=2` divide o orçamento por rede
   e é recomendado apenas no Paid.
 - **Rate limit de entrada:** 60 unidades/min por cliente/localização;
@@ -523,8 +523,9 @@ O CI roda Node 22, Biome, typecheck, cobertura, build e smoke. Thresholds:
   `ENABLE_REVERSE_API=false`.
 - Pinheiro e Diniz dependem de `VIPCOMMERCE_LOJA_KEY`; as 8 redes Mercadapp
   dependem de `MERCADAPP_CLIENT_ID`; as chaves públicas podem rotacionar.
-- R Center (Instabuy) pode responder challenge/403 intermitente do Cloudflare
-  conforme o egress; a falha fica isolada na rede/snapshot.
+- O adapter Instabuy/IBEcom permanece no código como plataforma suportada,
+  sem rede ativa no pool atual (a rede anterior foi removida por challenge
+  Cloudflare difícil de contornar, fora do escopo de compliance).
 - Tier C (Assaí, Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa,
   Frangolândia e Centerbox) não tem catálogo público viável de preços.
 - Atacadão Treichel (RS) e Villefort (MG/GO) foram removidos por não operarem
@@ -542,7 +543,7 @@ O CI roda Node 22, Biome, typecheck, cobertura, build e smoke. Thresholds:
 - Nenhum dado pessoal é armazenado; o D1 guarda apenas catálogo/preços.
 - Se uma rede bloquear de forma consistente, ela deve ser removida ou desligada
   em vez de contornada.
-- São Luiz e regionais Mercadapp, R Center, Pinheiro, Diniz e Grupo Mateus usam
+- São Luiz e regionais Mercadapp, Pinheiro, Diniz e Grupo Mateus usam
   endpoints anônimos do próprio front-end, atrás de feature flag; não há login
   de cliente, token de usuário ou contorno de proteção.
 

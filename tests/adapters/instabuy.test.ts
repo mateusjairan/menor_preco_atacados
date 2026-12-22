@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { InstabuyAdapter } from "../../src/adapters/instabuy";
-import { type ChainConfig, TIER_B } from "../../src/config";
+import type { ChainConfig } from "../../src/config";
 import {
   type HttpClientLike,
   HttpError,
@@ -9,7 +9,21 @@ import {
 } from "../../src/http";
 import { makeConfig } from "../helpers";
 
-const CHAIN = TIER_B.find((chain) => chain.slug === "rcenter")!;
+const CHAIN: ChainConfig = {
+  name: "Loja Teste",
+  slug: "loja-teste",
+  baseUrl: "https://messejana.loja-teste.test",
+  access: "reverse",
+  region: "Fortaleza/CE",
+  city: "Fortaleza",
+  marketName: "Messejana",
+  platform: "instabuy",
+  implemented: true,
+  tier: "B",
+  subdomain: "messejana",
+  customDomain: "messejana.loja-teste.test",
+  storeId: "6997527b384557fd9a27d83a",
+};
 const NO_STORE_ID: ChainConfig = { ...CHAIN, storeId: undefined };
 
 class FakeClient implements HttpClientLike {
@@ -89,7 +103,7 @@ function makeClient(): FakeClient {
   });
 }
 
-describe("InstabuyAdapter (R Center)", () => {
+describe("InstabuyAdapter", () => {
   it("usa o storeId configurado e parseia produtos", async () => {
     const client = makeClient();
     const adapter = new InstabuyAdapter(CHAIN, makeConfig(), client);
@@ -104,12 +118,8 @@ describe("InstabuyAdapter (R Center)", () => {
       N: 50,
     });
     expect(client.headers["X-IB-Store-Id"]).toBe("6997527b384557fd9a27d83a");
-    expect(client.headers.Origin).toBe(
-      "https://messejana.rcentersupermercado.com.br",
-    );
-    expect(client.headers.Referer).toBe(
-      "https://messejana.rcentersupermercado.com.br/",
-    );
+    expect(client.headers.Origin).toBe("https://messejana.loja-teste.test");
+    expect(client.headers.Referer).toBe("https://messejana.loja-teste.test/");
 
     const leite = products[0]!;
     expect(leite.name).toBe("Leite Integral Itambé 1L");
@@ -119,7 +129,7 @@ describe("InstabuyAdapter (R Center)", () => {
     expect(leite.packageUnit).toBe("l");
     expect(leite.unitPrice).toBe(5.49);
     expect(leite.url).toBe(
-      "https://messejana.rcentersupermercado.com.br/p/leite-integral-itambe-1l",
+      "https://messejana.loja-teste.test/p/leite-integral-itambe-1l",
     );
     expect(leite.imageUrl).toBe(
       "https://assets.ibecom.com.br/ib.item.image.medium/m-abc.jpg",
@@ -143,7 +153,7 @@ describe("InstabuyAdapter (R Center)", () => {
             data: [
               {
                 id: "6997527b384557fd9a27d83a",
-                custom_domain: "messejana.rcentersupermercado.com.br",
+                custom_domain: "messejana.loja-teste.test",
               },
             ],
           };
@@ -163,7 +173,7 @@ describe("InstabuyAdapter (R Center)", () => {
     const client = new FakeClient(() => ({ data: [] }));
     const adapter = new InstabuyAdapter(NO_STORE_ID, makeConfig(), client);
     await expect(adapter.fetch("leite", 1)).rejects.toThrow(
-      "loja R Center Supermercados não encontrada",
+      "loja Loja Teste não encontrada",
     );
   });
 

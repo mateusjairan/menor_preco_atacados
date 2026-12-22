@@ -191,7 +191,7 @@ describe("API Hono", () => {
       mercappKeyConfigured: boolean;
     };
 
-    expect(body.chains).toHaveLength(20);
+    expect(body.chains).toHaveLength(19);
     expect(body.reverseEnabled).toBe(true);
     expect(body.vipCommerceKeyConfigured).toBe(false);
     expect(body.mercappClientIdConfigured).toBe(true);
@@ -216,9 +216,7 @@ describe("API Hono", () => {
     expect(
       body.chains.find((chain) => chain.slug === "saoluiz")?.platform,
     ).toBe("mercadapp");
-    expect(
-      body.chains.find((chain) => chain.slug === "rcenter")?.available,
-    ).toBe(true);
+    expect(body.chains.some((chain) => chain.slug === "rcenter")).toBe(false);
     expect(body.chains.some((chain) => chain.slug === "cometa")).toBe(true);
     expect(body.chains.some((chain) => chain.slug === "treichel")).toBe(false);
     expect(body.chains.some((chain) => chain.slug === "villefort")).toBe(false);
@@ -676,6 +674,31 @@ describe("API Hono", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("/api/basket ignora rede removida presente em snapshot antigo", async () => {
+    const store = new MemorySnapshotStore();
+    await seedPublishedSnapshot(store, [
+      chainResult("saoluiz", 120),
+      chainResult("rcenter", 110),
+    ]);
+    const storeEnv = {
+      ...(env as Record<string, unknown>),
+      SNAPSHOT_STORE: store,
+    } as never;
+
+    const response = await app.request("/api/basket", {}, storeEnv);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      chains: string[];
+      ranking: Array<{ chainSlug: string }>;
+      partial: Array<{ chainSlug: string }>;
+    };
+    expect(body.chains).toEqual(["saoluiz"]);
+    expect(body.ranking.map((entry) => entry.chainSlug)).toEqual(["saoluiz"]);
+    expect(body.partial.some((entry) => entry.chainSlug === "rcenter")).toBe(
+      false,
+    );
   });
 
   it("/api/basket usa cache curto e evita nova leitura do snapshot no HIT", async () => {

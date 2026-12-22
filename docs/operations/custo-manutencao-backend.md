@@ -12,11 +12,11 @@
 | Indicador | Situação |
 |---|---|
 | Tamanho do back-end | ~6.600 linhas TypeScript em 24 arquivos em `src/` |
-| Redes implementadas | 13 (1 Tier A + 12 Tier B) |
+| Redes implementadas | 12 (1 Tier A + 11 Tier B) |
 | Redes fora do pool (Tier C) | 7 (Assaí, Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa, Frangolândia e Centerbox) |
-| Plataformas integradas | 5 (VTEX, Instabuy/IBEcom, Mercadapp/Merconnect, Mateus Mais e VipCommerce) |
+| Plataformas integradas | 5 suportadas no código, 4 com rede ativa (VTEX, Mercadapp/Merconnect, Mateus Mais e VipCommerce); Instabuy/IBEcom sem rede ativa |
 | Adaptadores | 6 arquivos (VTEX, Instabuy, Mercadapp, Mateus, VipCommerce e base) |
-| Redes em APIs não documentadas/reversas | 12 de 13 (~92%) |
+| Redes em APIs não documentadas/reversas | 11 de 12 (~92%) |
 | Dependências de runtime | 4 (`hono`, `fuzzball`, `react`, `react-dom`) |
 | Banco | Cloudflare D1 `radar-preco-ce-db` (snapshots, produtos, histórico, execuções) |
 | Automação | Cron `*/10 6-8 * * *` (03:00–05:50 em Fortaleza) |
@@ -29,10 +29,10 @@
 dos cenários), com D1 e Cron incluídos no modelo de Workers. O custo de
 **engenharia** continua moderado por causa das APIs reversas e agora também do
 pipeline de captura/snapshot. A estimativa realista é de **10–16 h/mês**; em um
-mês com quebra de VipCommerce, Mercadapp, Instabuy ou Mateus pode chegar a
+mês com quebra de VipCommerce, Mercadapp ou Mateus pode chegar a
 **16–24 h**.
 
-**Maior alavanca de redução:** as 12 redes Tier B concentram quase todo o risco.
+**Maior alavanca de redução:** as 11 redes Tier B concentram quase todo o risco.
 Desligar `ENABLE_REVERSE_API` reduziria a manutenção para ~2–3 h/mês, ao custo
 de perder as redes regionais (o snapshot continua servindo o Atacadão).
 
@@ -48,7 +48,7 @@ de perder as redes regionais (o snapshot continua servindo o Atacadão).
 | Captura/snapshot | 3 | 1.610 | `capture.ts`, `snapshot-store.ts`, `snapshot-service.ts` |
 | Orquestração e serviços | 3 | 1.174 | `aggregator.ts`, `service.ts`, `basket.ts` |
 | API e segurança | 1 | 614 | `app.ts` (rotas, headers, rate limit, snapshot) |
-| Configuração | 1 | 567 | `config.ts` (13 redes, 7 Tier C, flags, captura) |
+| Configuração | 1 | 567 | `config.ts` (12 redes, 7 Tier C, flags, captura) |
 | HTTP e retry | 1 | 202 | `http.ts` (backoff exponencial + jitter) |
 | Parser de embalagens | 1 | 470 | `units.ts` |
 | Matching e insights | 2 | 304 | `matching.ts`, `insights.ts` |
@@ -91,7 +91,6 @@ ser feitos com `wrangler d1 export`.
 |---|---|---|---|---|
 | Atacadão | VTEX | Pública | Baixa; API documentada | 0,5–1 h |
 | São Luiz e Super Lagoa, Carnaúba, Araripe, Moranguinho, Super MiniBox, Armazém Fortali, Super Cumbuco | Mercadapp/Merconnect | Tier B | Média-alta; OAuth, origin por marca, loja e payload | 1,5–2,5 h (compartilhado) |
-| R Center | Instabuy/IBEcom | Tier B | Média-alta; store ID, Cloudflare challenge/403 intermitente | 1–2 h |
 | Grupo Mateus | Mateus Mais | Tier B, endpoint interno | Alta; Meilisearch não documentado e resolução de loja | 1,5–2,5 h |
 | Pinheiro e Diniz | VipCommerce | Tier B, login anônimo | Alta; organização, token, chave e sessão | 2,5–4 h (compartilhado) |
 | Pipeline D1/Cron | Interno | — | Médio; binding DB, migrações, retenção, cron, snapshot | 1–2 h |
@@ -107,7 +106,7 @@ Não incluem desenvolvimento de features.
 | Tipo de fonte | Esforço inicial | Manutenção recorrente |
 |---|---:|---:|
 | VTEX pública | 2–4 h | 0,25–0,5 h/mês |
-| Instabuy | 4–8 h | 1–2 h/mês |
+| Instabuy (sem rede ativa) | 4–8 h | 1–2 h/mês |
 | Mercadapp (nova marca na mesma plataforma) | 0,5–1 h | 0,25–0,75 h/mês |
 | VipCommerce (nova rede na mesma plataforma) | 2–4 h | 0,5–1 h/mês |
 | Mateus | 8–16 h | 1,5–2,5 h/mês |
@@ -123,7 +122,7 @@ seed diário do pipeline; custo baixo.
 ### 4.1 APIs externas
 
 1. **Mudança de contrato:** campos, paginação ou formato de preço mudam sem aviso.
-2. **Bloqueio/anti-bot:** 403, 429 ou challenge em Instabuy, Mercadapp, VipCommerce e Mateus.
+2. **Bloqueio/anti-bot:** 403, 429 ou challenge em Mercadapp, VipCommerce e Mateus (Instabuy sem rede ativa).
 3. **Preço por loja/CEP:** variam sem mudança de código; a captura usa a loja de referência de cada rede.
 4. **Rotação de chaves públicas:** `VIPCOMMERCE_LOJA_KEY` e `MERCADAPP_CLIENT_ID` vêm do bundle público e podem rotacionar; o adapter Mercadapp deriva Origin/Referer do `baseUrl` de cada marca (`MERCADAPP_ORIGIN` é override).
 5. **ToS:** as fontes Tier B exigem revisão de termos; uma restrição pode forçar remoção da fonte.
@@ -193,7 +192,7 @@ Premissas:
 - Assets servidos diretamente e gratuitos; apenas API/scheduled invocam o Worker.
 - `/api/basket` lê snapshot (1 request por carga de `/cesta`, sem upstream;
   2 consultas D1 no cache miss e 0 no HIT do cache curto de 30s).
-- O cron roda 18 vezes por dia (03:00–05:50 Fortaleza), ~13 execuções de rede
+- O cron roda 18 vezes por dia (03:00–05:50 Fortaleza), ~12 execuções de rede
   por dia com batch 1 (+ folga/retries).
 - Logs: ~0,5 KB por evento; ~15 `chain_search` por busca ao vivo e ~2–3 logs
   por rede capturada (+ logs de tick).
@@ -242,7 +241,7 @@ Configuração atual:
   Free limita **50 subrequests** e **10 ms de CPU** por invocação; o Paid permite
   **10.000 subrequests**. Com `CAPTURE_BATCH_SIZE=1` (padrão) o tick fica abaixo
   de 50, mas não há garantia de captura completa no Free; no Paid é possível
-  usar lote 2 e/ou subir o orçamento. O cron tem 18 ticks/dia para 13 redes.
+  usar lote 2 e/ou subir o orçamento. O cron tem 18 ticks/dia para 12 redes.
 - **Retries:** `HttpClient` faz backoff exponencial + jitter em 429/5xx e cada
   tentativa consome o orçamento; o pipeline repete itens/termos faltantes
   (inclusive termos extras com erro) até `CAPTURE_MAX_ATTEMPTS=2`, com backoff
@@ -280,7 +279,6 @@ Configuração atual:
 | Incidente | Frequência assumida | Esforço por evento |
 |---|---|---:|
 | Ajuste de parser/nome de produto/cesta | 1–2/trimestre | 1–3 h |
-| Instabuy 403/429 ou payload | 1/trimestre | 2–4 h |
 | Mercadapp token/chave/origem/loja | 1/trimestre | 2–5 h |
 | Mateus mudou endpoint/loja | 1/trimestre | 4–8 h |
 | VipCommerce token/chave/fluxo | 1/trimestre | 4–12 h |
@@ -310,7 +308,7 @@ pela CPU e por lote maior) e domínio opcional.
 | Mercadapp (8 redes) | Médio-alto | Token/chave, origin por marca, 8 catálogos | Monitorar; single-flight já aplicado |
 | VipCommerce (2 redes) | Alto | Token, chave, sessão, 2 catálogos | Flag por plataforma; avaliar custo/benefício |
 | Mateus | Alto | Endpoint interno e resolução de loja | Definir `MATEUS_MARKET_ID`; monitorar |
-| Instabuy (R Center) | Médio-alto | 403/429/challenge Cloudflare | Monitorar; manter fonte desligável |
+| Instabuy (sem rede ativa) | Baixo | Nenhuma rede no pool; plataforma protegida por Cloudflare | Manter adapter sem rede ativa; não readicionar fonte com challenge |
 | Pipeline/D1 | Médio | Migração, retenção, snapshot parado | Monitorar `/api/snapshot` e `capture_*`; backup antes de migrar |
 | Snapshot stale | Médio | Preço da madrugada até próximo ciclo | Exibir `capturedAt` na UI; alerta se não houver snapshot novo |
 | Cobertura `cache.ts` | Médio | Cache quebrado multiplica chamadas | Testes com `caches` mockado |
@@ -356,7 +354,7 @@ pela CPU e por lote maior) e domínio opcional.
 1. **Orçamento de manutenção:** reservar **10 h/mês** e **1 dia por trimestre** para validação ao vivo das fontes/snapshot.
 2. **Prioridade:** aplicação da migração, cron saudável e monitoramento de `/api/snapshot` antes de novas features.
 3. **Custo operacional:** Workers Paid (US$ 5/mês, 10.000 subrequests/invocação e mais CPU) é recomendado para captura completa com retries/lote 2; `/cesta` lendo snapshot deve caber no Free, mas o limite de 10 ms de CPU é um risco a monitorar.
-4. **Decisão de portfólio:** manter VTEX Atacadão + Mercadapp (8 redes, 1 adapter) + R Center + Mateus + VipCommerce (Pinheiro/Diniz), conforme uso real.
+4. **Decisão de portfólio:** manter VTEX Atacadão + Mercadapp (8 redes, 1 adapter) + Mateus + VipCommerce (Pinheiro/Diniz), conforme uso real.
 5. **Se o orçamento for zero:** desligar `ENABLE_REVERSE_API` e operar apenas com Atacadão; o snapshot diário continua funcionando com 1 rede/tick.
 
 ---

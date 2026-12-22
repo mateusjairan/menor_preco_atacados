@@ -106,8 +106,8 @@ describe("buildAdapters", () => {
   it("inclui Tier B somente com flag ligada", () => {
     const config = makeConfig({ ENABLE_REVERSE_API: "true" });
     const adapters = buildAdapters(config, null, true);
-    expect(adapters).toHaveLength(13);
-    expect(adapters.slice(-12).map((adapter) => adapter.slug)).toEqual([
+    expect(adapters).toHaveLength(12);
+    expect(adapters.slice(-11).map((adapter) => adapter.slug)).toEqual([
       "saoluiz",
       "superlagoa",
       "carnauba",
@@ -116,13 +116,12 @@ describe("buildAdapters", () => {
       "minibox",
       "fortali",
       "cumbuco",
-      "rcenter",
       "pinheiro",
       "diniz",
       "mateus",
     ]);
     expect(adapters.some((adapter) => adapter.slug === "saoluiz")).toBe(true);
-    expect(adapters.some((adapter) => adapter.slug === "rcenter")).toBe(true);
+    expect(adapters.some((adapter) => adapter.slug === "rcenter")).toBe(false);
     expect(adapters.some((adapter) => adapter.slug === "treichel")).toBe(false);
     expect(adapters.some((adapter) => adapter.slug === "villefort")).toBe(
       false,

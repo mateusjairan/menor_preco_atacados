@@ -1,7 +1,11 @@
-# Instabuy/IBEcom — Tier B (experimental)
+# Instabuy/IBEcom — Tier B (plataforma suportada, sem rede ativa)
 
 Plataforma: **Instabuy/IBEcom** (Web Store 4.42.3).
-Rede implementada no escopo CE: **R Center Supermercados** (Fortaleza/Eusébio).
+
+**Não há rede Instabuy ativa no pool atual.** O adapter permanece no código
+como plataforma suportada para futuras redes homologadas. A rede que usava a
+plataforma foi removida do projeto por depender de proteção anti-bot/challenge
+Cloudflare difícil de contornar, fora do escopo de compliance.
 
 ## Fluxo
 
@@ -18,19 +22,6 @@ GET https://api.ibecom.com.br/api_ecommerce/v5/search?search={termo}&page=1&N=50
   `subdomain` e depois por `custom_domain`.
 - **Paginação:** `page` começa em 1; `N` é o tamanho da página; o loop para por
   `meta.last_page`, total ou página incompleta.
-
-## R Center Supermercados
-
-Loja de referência: **Messejana** (Fortaleza/CE)
-`baseUrl`: `https://messejana.rcentersupermercado.com.br`
-
-| Loja | Cidade | Store ID (ObjectId) |
-|---|---|---|
-| Messejana | Fortaleza/CE | `6997527b384557fd9a27d83a` |
-| Santa Rosa | Fortaleza/CE | `6997422974a8c60e13fe2f7a` |
-| Eusébio | Eusébio/CE | `6ad762cea321412f6528fe56` |
-
-A loja Messejana é usada como referência do ranking por rede.
 
 ## Campos usados no listing
 
@@ -51,22 +42,13 @@ O listing não traz EAN; o tamanho vem do parser de nomes.
 
 ## Status e riscos
 
-- **StoreIds validados** no reconhecimento para as três lojas do R Center.
-- **Investigação do HTTP 403 (22/12/2026):** testado ao vivo com o storeId da
-  Messejana (`6997527b384557fd9a27d83a`) e variações de `User-Agent`,
-  `Origin`/`Referer`, `Accept` e header em minúsculas. A resposta é HTML do
-  Cloudflare, não JSON da API: ora challenge (`cf-mitigated: challenge`,
-  “Just a moment…”), ora bloqueio (`403`, “Sorry, you have been blocked”),
-  também no domínio da vitrine `messejana.rcentersupermercado.com.br`. Em uma
-  chamada intermediária o mesmo request retornou `200`, confirmando que o
-  bloqueio é **intermitente por egress/IP** e não falta de storeId ou base
-  errada; `curl` também recebeu `403` e o teste de busca do reconhecimento
-  funcionou em outro momento.
-- **Tratamento:** o adapter passou a enviar `Origin`/`Referer` da vitrine; se
-  o Cloudflare responder challenge/403, o `HttpClient` converte em
-  `Instabuy: acesso bloqueado (HTTP 403)` e a falha fica isolada na rede, sem
-  derrubar as demais. Não há tentativa de resolver challenge, captcha ou
-  impersonation TLS.
-- Se a plataforma bloquear de forma consistente, mantenha a fonte isolada ou
-  desligada (`ENABLE_REVERSE_API=false`) em vez de contornar a proteção.
-- Revisar ToS antes de uso público; uso anônimo e somente leitura.
+- **Status:** ⛔ sem rede ativa no pool atual. A plataforma usa proteção
+  anti-bot/challenge Cloudflare que pode responder `403`/challenge conforme o
+  egress e não deve ser contornada (fora do escopo de compliance).
+- **Tratamento no adapter:** se o Cloudflare responder challenge/403, o
+  `HttpClient` converte em `Instabuy: acesso bloqueado (HTTP 403)` e a falha
+  fica isolada na rede, sem derrubar as demais. Não há tentativa de resolver
+  challenge, captcha ou impersonation TLS.
+- Para reativar uma rede Instabuy, ela precisa ser homologada sem proteção
+  anti-bot que exija bypass; caso contrário, mantenha fora do pool.
+- Revisar ToS antes de qualquer uso público; uso anônimo e somente leitura.

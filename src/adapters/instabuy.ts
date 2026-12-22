@@ -1,11 +1,11 @@
 /**
- * Adapter Instabuy/IBEcom (Tier B) — ex.: R Center Supermercados.
+ * Adapter Instabuy/IBEcom (Tier B) — plataforma suportada, sem rede ativa.
  *
  * O fluxo é o mesmo do front-end público: identifica a loja pelo storeId
  * público, envia `X-IB-Store-Id` e consulta a busca. A API fica em
  * `api.ibecom.com.br` e é protegida por Cloudflare; em alguns ambientes ela
- * responde 403/429. O São Luiz do Ceará não usa mais Instabuy: está no
- * adapter Mercadapp/Merconnect.
+ * responde 403/429. Nenhuma rede Instabuy está ativa no pool atual: o adapter
+ * permanece disponível para futuras redes homologadas sem proteção anti-bot.
  */
 
 import type { Product } from "../../shared/types";

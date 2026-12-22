@@ -69,21 +69,20 @@ Detalhes do fluxo em [`mercadapp.md`](mercadapp.md) e [`saoluiz.md`](saoluiz.md)
 - **Campos usados:** `description`, `price`, `original_price`, `stock`,
   `bar_code`, `slug`, `image`, `has_next_page`
 
-### Instabuy/IBEcom (R Center Supermercados)
+### Instabuy/IBEcom (sem rede ativa no momento)
 
 Detalhes do fluxo em [`instabuy.md`](instabuy.md).
 
-- **Loja de referência:** `https://messejana.rcentersupermercado.com.br`
-- **Store IDs (ObjectIds):** Messejana `6997527b384557fd9a27d83a`, Santa Rosa
-  `6997422974a8c60e13fe2f7a`, Eusébio `6ad762cea321412f6528fe56`
+- **Status:** ⛔ nenhuma rede Instabuy ativa no pool atual; a rede anterior foi
+  removida por usar proteção anti-bot/challenge Cloudflare difícil de contornar
+  (fora do escopo de compliance). O adapter permanece no código como plataforma
+  suportada, sem rede configurada.
 - **API:** `https://api.ibecom.com.br/api_ecommerce/v5`
 - **Fluxo:**
   ```
   GET /search?search={termo}&page=1&N=50    -> itens (header X-IB-Store-Id)
   ```
 - **Auth:** nenhuma; apenas o header `X-IB-Store-Id` com o ObjectId da loja
-- **Status:** ✅ experimental; storeIds validados, com bloqueio 403/429 possível
-  conforme o egress
 - **Campos usados:** `name`, `slug`, `brand`, `price_config`, `min_price_valid`,
   `stock.has_available_stock`, `image`
 
@@ -144,7 +143,9 @@ Essas redes aparecem em `/api/chains` e no seletor da UI como fora do pool
 **Fora do escopo (não operam no Ceará):** Atacadão Treichel (Pelotas/RS),
 Villefort (MG/GO), Mercantil Atacado e Hiperideal (BA), Nordestão (RN/PB) e
 Extra (Casas Bahia, Next.js). **GBarbosa** fechou as lojas do CE em
-outubro/2026 e não é incluído no projeto.
+outubro/2026 e não é incluído no projeto. **R Center Supermercados** foi
+removido por usar proteção anti-bot/challenge Cloudflare difícil de contornar
+(fora do escopo de compliance).
 
 ## Snapshot D1
 

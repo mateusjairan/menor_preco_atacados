@@ -90,7 +90,7 @@ descontado o D1 já consumido no tick), incluindo retries/auth/login/resolução
 loja; há margem de 8 sob 50, mas **não** há garantia de capturar
 todos os termos/retries no Free. O `CAPTURE_MAX_PRODUCTS_PER_TERM=6` limita a
 CPU e a escrita por termo. `CAPTURE_BATCH_SIZE=2` divide o orçamento por rede e
-é recomendado apenas no Paid. Para captura completa das 13 redes com retries,
+é recomendado apenas no Paid. Para captura completa das 12 redes com retries,
 recomenda-se Workers Paid e subir `CAPTURE_MAX_SUBREQUESTS` (limite Paid:
 10.000). Há 18 ticks entre 03:00 e 05:50, então cada rede pode ser capturada em
 seu tick.
