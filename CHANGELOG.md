@@ -14,6 +14,10 @@
   termos monitorados e fallback ao vivo via `SEARCH_LIVE_FALLBACK`; novo
   `GET /api/snapshot`; `/cesta` volta a fazer uma única chamada rápida (sem
   lotes no cliente) e exibe a data da captura.
+- Adiciona `npm run seed:snapshot` (`scripts/seed-snapshot.mjs`): pipeline
+  inicial local que cria um snapshot publicado de demonstração para as 13 redes
+  no D1 local (`.wrangler/state`), com produtos, termos, histórico e snapshot
+  JSON, sem chamadas externas e sem tocar em bancos remotos.
 - Correções de QA do pipeline/snapshot: orçamento **real** de 42 subrequests
   por tick (HTTP com retries/auth/token/login/loja + D1, reserva 16 para D1;
   margem de 8 sob os 50 do Worker Free; Paid documentado em 10.000, não 1000),

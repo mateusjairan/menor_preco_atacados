@@ -101,8 +101,15 @@ Pré-requisitos: Node.js 20.19+ e npm.
 ```bash
 npm install
 npm run db:migrate   # aplica migrações no D1 local (.wrangler/state)
+npm run seed:snapshot  # opcional: popula um snapshot de demonstração no D1 local
 npm run dev
 ```
+
+> `npm run seed:snapshot` é apenas para desenvolvimento/demonstração: substitui
+> as tabelas de snapshot **no D1 local** (`.wrangler/state`), sem chamadas
+> externas e sem alterar produção/staging. Os preços gerados são determinísticos
+> e fictícios; para preços reais use a captura agendada (ou o pipeline ao vivo
+> com as chaves configuradas).
 
 O comando sobe dois processos:
 
