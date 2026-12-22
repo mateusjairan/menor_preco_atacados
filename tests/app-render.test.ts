@@ -83,6 +83,10 @@ describe("renderização da SPA", () => {
     expect(html).toContain("Comparar preços");
     expect(html).toContain("O que você precisa comprar?");
     expect(html).toContain("Transparência");
+    expect(html).toContain("Sugestões de busca");
+    expect(html).not.toContain("termos monitorados");
+    expect(html).not.toContain("captura diária");
+    expect(html).not.toContain("Termos monitorados");
   });
 
   it("renderiza o comparador na rota /comparar", () => {
@@ -93,6 +97,26 @@ describe("renderização da SPA", () => {
     expect(html).toContain("Redes consultadas");
     expect(html).toContain("Buscar");
     expect(html).toContain('href="/cesta"');
+    expect(html).not.toContain("Termos monitorados");
+    expect(html).not.toContain("captura diária");
+  });
+
+  it("apresenta resultados de busca ao vivo sem nota de snapshot", () => {
+    const liveData: SearchResponse = {
+      ...data,
+      source: "live",
+      capturedAt: null,
+      snapshotRunId: null,
+      cached: false,
+    };
+    const html = renderToStaticMarkup(
+      createElement(ResultsDashboard, { data: liveData }),
+    );
+
+    expect(html).toContain("Busca ao vivo nos catálogos das redes.");
+    expect(html).not.toContain("Preços capturados em");
+    expect(html).not.toContain("snapshot #");
+    expect(html).not.toContain("Resposta do cache");
   });
 
   it("renderiza a cesta básica na rota /cesta com composição e carregamento", () => {

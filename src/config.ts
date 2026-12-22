@@ -54,7 +54,6 @@ export interface Bindings {
   VIPCOMMERCE_LOJA_KEY?: string;
   MERCADAPP_CLIENT_ID?: string;
   MERCADAPP_ORIGIN?: string;
-  SEARCH_LIVE_FALLBACK?: string;
   CAPTURE_BATCH_SIZE?: string;
   CAPTURE_RETENTION_DAYS?: string;
   CAPTURE_MAX_ATTEMPTS?: string;
@@ -81,7 +80,6 @@ export interface AppConfig {
   vipCommerceLojaKey: string;
   mercadappClientId: string;
   mercadappOrigin: string;
-  searchLiveFallback: boolean;
   captureBatchSize: number;
   captureRetentionDays: number;
   captureMaxAttempts: number;
@@ -362,7 +360,6 @@ const DEFAULTS = {
   mercadappClientId: "",
   // Vazio = deriva o origin do baseUrl de cada rede; MERCADAPP_ORIGIN é override.
   mercadappOrigin: "",
-  searchLiveFallback: false,
   captureBatchSize: 1,
   captureRetentionDays: 45,
   captureMaxAttempts: 2,
@@ -460,11 +457,6 @@ export function createConfig(env: Record<string, unknown> = {}): AppConfig {
     mercadappOrigin: (
       envString(env, "MERCADAPP_ORIGIN") ?? DEFAULTS.mercadappOrigin
     ).replace(/\/+$/, ""),
-    searchLiveFallback: envBool(
-      env,
-      "SEARCH_LIVE_FALLBACK",
-      DEFAULTS.searchLiveFallback,
-    ),
     captureBatchSize: Math.trunc(
       envNumber(env, "CAPTURE_BATCH_SIZE", DEFAULTS.captureBatchSize, 1, 2),
     ),

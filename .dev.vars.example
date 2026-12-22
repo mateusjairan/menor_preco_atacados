@@ -30,9 +30,6 @@ MERCADAPP_CLIENT_ID=
 # Opcional: vazio deriva Origin/Referer do baseUrl de cada marca.
 MERCADAPP_ORIGIN=
 
-# Busca: fallback ao vivo apenas para termos não capturados no snapshot.
-# Desligado por padrão; habilite explicitamente se quiser busca ao vivo.
-SEARCH_LIVE_FALLBACK=false
 # Pipeline de captura agendada (D1):
 CAPTURE_BATCH_SIZE=1
 CAPTURE_RETENTION_DAYS=45

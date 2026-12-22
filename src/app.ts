@@ -2,7 +2,6 @@
 
 import { type Context, Hono } from "hono";
 
-import { MONITORED_TERMS } from "../shared/terms";
 import type {
   ApiError,
   BasketResponse,
@@ -36,7 +35,6 @@ import { buildSearchResponse } from "./service";
 import { runSingleFlight } from "./single-flight";
 import {
   buildBasketResponseFromSnapshot,
-  buildSearchResponseFromSnapshot,
   filterSnapshotChains,
 } from "./snapshot-service";
 import { getSnapshotStore, type PublishedSnapshot } from "./snapshot-store";
@@ -291,81 +289,6 @@ app.get("/api/search", async (c) => {
   const maxPages = clampInt(c.req.query("pages"), config.maxPages, 1, 5);
 
   const termKeyValue = normalizeName(term);
-  const store = getSnapshotStore(c.env);
-  if (store) {
-    try {
-      const snapshot = await store.getLatestPublishedSnapshot();
-      if (snapshot) {
-        const lookup = await store.getSnapshotSearch(
-          snapshot.runId,
-          termKeyValue,
-          included,
-        );
-        if (lookup.captured) {
-          const snapshotCacheKey = JSON.stringify({
-            v: 6,
-            kind: "search-snapshot",
-            run: snapshot.runId,
-            q: termKeyValue,
-            chains: [...included].sort(),
-            reverse: includeReverse,
-          });
-          const cachedSnapshot = (await cacheGet(
-            snapshotCacheKey,
-          )) as SearchResponse | null;
-          if (cachedSnapshot !== null) {
-            const ttl =
-              cachedSnapshot.summary.errors > 0
-                ? Math.min(60, config.cacheTtl)
-                : config.cacheTtl;
-            return searchJson(
-              c,
-              {
-                ...cachedSnapshot,
-                term,
-                chains: included,
-                includeReverse,
-                cached: true,
-              },
-              ttl,
-              "HIT",
-            );
-          }
-          const payload = buildSearchResponseFromSnapshot({
-            snapshot,
-            term,
-            chains: included,
-            includeReverse,
-            products: lookup.products,
-            errors: lookup.errors,
-            capturedChains: lookup.capturedChains,
-          });
-          const ttl =
-            payload.summary.errors > 0
-              ? Math.min(60, config.cacheTtl)
-              : config.cacheTtl;
-          await cachePut(snapshotCacheKey, payload, ttl);
-          return searchJson(c, { ...payload, cached: false }, ttl, "MISS");
-        }
-      }
-    } catch (error) {
-      log("warn", "snapshot_search_read_failed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  if (!config.searchLiveFallback) {
-    return c.json(
-      errorResponse(
-        "snapshot_unavailable",
-        `Termo não está na captura diária. Termos monitorados: ${MONITORED_TERMS.join(", ")}.`,
-      ),
-      503,
-      { "Cache-Control": "no-store" },
-    );
-  }
-
   const cacheKey = JSON.stringify({
     v: 6,
     kind: "search-live",

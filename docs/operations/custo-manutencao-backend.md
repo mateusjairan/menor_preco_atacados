@@ -78,7 +78,7 @@ de perder as redes regionais (o snapshot continua servindo o Atacadão).
 | Rate limit nativo | Entrada (`/api/search` 5, `/api/basket` 10) e saída por rede | Baixo |
 | Workers Logs | Logs JSON estruturados (inclui pipeline) | Baixo, mas cresce com tráfego |
 | Secrets | `VIPCOMMERCE_LOJA_KEY` e `MERCADAPP_CLIENT_ID` | Rotação eventual |
-| Config opcional | `SEARCH_LIVE_FALLBACK`, `CAPTURE_*`, `BASKET_TIMEOUT`, `MERCADAPP_ORIGIN` | Baixo |
+| Config opcional | `CAPTURE_*`, `BASKET_TIMEOUT`, `MERCADAPP_ORIGIN` | Baixo |
 
 Sem KV/R2/DO. A migração `0001_snapshot_pipeline.sql` é aditiva; backups podem
 ser feitos com `wrangler d1 export`.
@@ -135,14 +135,14 @@ seed diário do pipeline; custo baixo.
 3. **Parser de embalagens (`units.ts`, 470 linhas):** regexes de tamanho, multipacks, dúzia/dz e múltiplos, `COM N`/`C10`, pão por `KG`.
 4. **Cesta (`basket.ts`, 688 linhas):** 12 itens, equivalência de embalagem pelo preço por unidade-base, fallback limitado, ranking só de cestas completas; leitura de snapshot em `snapshot-service.ts`.
 5. **Matching fuzzy (`matching.ts`):** `fuzzball` com thresholds 85/60.
-6. **Cache e single-flight:** cache de snapshot/busca por 5 min (erros 60s; `/api/basket` até 30s), single-flight de busca e do token OAuth Mercadapp.
+6. **Cache e single-flight:** cache de leitura de snapshot e busca ao vivo por 5 min (erros de busca 60s; `/api/basket` até 30s), single-flight de busca e do token OAuth Mercadapp.
 
 ### 4.3 Operação e configuração
 
 1. **`CONTACT_EMAIL` ainda é placeholder** (`contato@seudominio.com.br`) no `wrangler.jsonc`.
 2. **`MATEUS_MARKET_ID` vazio** faz o adapter resolver a loja em runtime (1 chamada extra por captura/busca).
 3. **Secrets atuais:** `VIPCOMMERCE_LOJA_KEY` (Pinheiro/Diniz) e `MERCADAPP_CLIENT_ID` (8 redes Mercadapp). Sem a chave a rede fica fora da captura/busca.
-4. **Config de captura:** `CAPTURE_BATCH_SIZE` (padrão 1, máx 2), `CAPTURE_MAX_SUBREQUESTS` (42 total: HTTP + D1), `CAPTURE_MAX_PRODUCTS_PER_TERM` (6), `CAPTURE_STALE_MINUTES` (30), `CAPTURE_MAX_ATTEMPTS` (2), `CAPTURE_RETENTION_DAYS` (45), `SEARCH_LIVE_FALLBACK` (false; opt-in), `BASKET_TIMEOUT` (25s). Staging usa D1 separado e cron desligado.
+4. **Config de captura:** `CAPTURE_BATCH_SIZE` (padrão 1, máx 2), `CAPTURE_MAX_SUBREQUESTS` (42 total: HTTP + D1), `CAPTURE_MAX_PRODUCTS_PER_TERM` (6), `CAPTURE_STALE_MINUTES` (30), `CAPTURE_MAX_ATTEMPTS` (2), `CAPTURE_RETENTION_DAYS` (45), `BASKET_TIMEOUT` (25s). Staging usa D1 separado e cron desligado.
 5. **Uma flag global (`ENABLE_REVERSE_API`)** desliga todas as fontes regionais; não existem flags por plataforma.
 6. **Migrações D1:** novas migrações em `migrations/`; aplicar local com `npm run db:migrate` e remoto pelo coordenador/dono com `npm run db:migrate:remote`.
 7. **Snapshot vazio:** após deploy inicial ou se o cron não rodar, `/api/basket` retorna `503 snapshot_unavailable` até a primeira execução `completed`.
@@ -206,8 +206,10 @@ Premissas:
 | Escala | 20 milhões | 2 milhões | ~2 milhões | ~US$ 5–7 (CPU) |
 | Extremo | 100 milhões | 10 milhões | ~10 milhões | ~US$ 8–15 (CPU/logs) |
 
-**Leitura:** o snapshot tira o custo de catálogo do caminho de request; o custo
-variável passa a ser CPU/logs e leituras de D1, não subrequests de catálogo.
+**Leitura:** o snapshot tira o custo de catálogo do caminho da cesta
+(`/api/basket`); `/api/search` continua ao vivo usando catálogos com cache e
+single-flight. O custo variável inclui CPU/logs, leituras de D1 e subrequests da
+busca ao vivo.
 
 ### 5.3 Otimização aplicada: `run_worker_first` seletivo
 
@@ -256,7 +258,8 @@ Configuração atual:
   todas as redes (`done`/`error`) e há ao menos uma rede `done`; execução toda
   em erro vira `failed` e preserva o snapshot anterior. Execuções incompletas
   não sobrescrevem o anterior. Redes `running` stale são recuperadas no início
-  do tick. Sem snapshot/DB a API responde `503 snapshot_unavailable`.
+  do tick. Sem snapshot/DB `/api/basket` responde `503 snapshot_unavailable`;
+`/api/search` segue ao vivo nos catálogos.
 
 ---
 

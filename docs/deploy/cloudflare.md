@@ -145,9 +145,10 @@ seria necessário um Durable Object por rede.
 - A flag `mercappKeyConfigured` (alias de `mercappClientIdConfigured`) é
   exposta em `/api/chains` para a UI exibir o hint quando
   `MERCADAPP_CLIENT_ID` não estiver configurado.
-- `SEARCH_LIVE_FALLBACK` (padrão `false`, opt-in explícito `true`): `/api/search`
-  usa busca ao vivo só para termos não capturados; no padrão retorna
-  `503 snapshot_unavailable` listando os termos monitorados.
+- `/api/search` é sempre busca ao vivo nos catálogos das redes selecionadas para
+  qualquer termo (cache, single-flight, rate limit e erro isolado por fonte); não
+  consulta o snapshot e não depende de termos monitorados. `/api/basket` é a
+  rota servida somente pelo snapshot do D1.
 - `BASKET_TIMEOUT` (25s) é o deadline por rede na coleta da cesta/captura;
   `HTTP_TIMEOUT` (10s) é por request. A UI `/cesta` usa timeout de 15s para a
   leitura do snapshot.
@@ -213,10 +214,9 @@ Verifique:
   cron, `available: true` e `capturedAt`;
 - `/api/basket` com `source: "snapshot"`, `capturedAt` e `snapshotRunId`; antes
   do primeiro snapshot ele deve responder `503 snapshot_unavailable`;
-- `/api/search` com `source: "snapshot"` para termos monitorados capturados
-  (ex.: `arroz`), erro explícito para rede sem linha em `capture_terms`, e
-  `503 snapshot_unavailable` para termo não capturado no padrão
-  `SEARCH_LIVE_FALLBACK=false` (`source: "live"` só com opt-in `true`);
+- `/api/search` com `source: "live"`, `capturedAt: null` e produtos vindos dos
+  catálogos para qualquer termo (inclusive `detergente` e `coca cola 2l`); erro
+  de uma rede aparece isolado na fonte, sem bloquear as demais;
 - headers CSP/HSTS/`X-Request-Id` na API e nos assets via `_headers`;
 - `/assets/*` com `Cache-Control` longo e `immutable`;
 - `/api` sem rota retorna `404` JSON, não o HTML da SPA;

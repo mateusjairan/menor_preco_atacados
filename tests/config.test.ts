@@ -204,9 +204,8 @@ describe("escopo Ceará", () => {
     expect(pinheiro?.reason).toContain("VIPCOMMERCE_LOJA_KEY");
   });
 
-  it("configura o pipeline de captura e o fallback da busca", () => {
+  it("configura o pipeline de captura", () => {
     const config = createConfig({});
-    expect(config.searchLiveFallback).toBe(false);
     expect(config.captureBatchSize).toBe(1);
     expect(config.captureRetentionDays).toBe(45);
     expect(config.captureMaxAttempts).toBe(2);
@@ -215,7 +214,6 @@ describe("escopo Ceará", () => {
     expect(config.captureStaleMinutes).toBe(30);
     expect(
       createConfig({
-        SEARCH_LIVE_FALLBACK: "true",
         CAPTURE_BATCH_SIZE: "99",
         CAPTURE_RETENTION_DAYS: "9999",
         CAPTURE_MAX_SUBREQUESTS: "9999",
@@ -223,7 +221,6 @@ describe("escopo Ceará", () => {
         CAPTURE_STALE_MINUTES: "1",
       }),
     ).toMatchObject({
-      searchLiveFallback: true,
       captureBatchSize: 2,
       captureRetentionDays: 365,
       captureMaxSubrequests: 1000,

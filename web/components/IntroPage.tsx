@@ -138,9 +138,7 @@ export function IntroPage({
         </form>
 
         <fieldset className="suggestions intro__suggestions">
-          <legend className="sr-only">
-            Sugestões de busca (termos monitorados)
-          </legend>
+          <legend className="sr-only">Sugestões de busca</legend>
           {SUGGESTIONS.map((suggestion) => (
             <button
               type="button"
@@ -153,10 +151,6 @@ export function IntroPage({
             </button>
           ))}
         </fieldset>
-        <p className="hint hint--small">
-          Esses termos fazem parte da captura diária no snapshot. Outros termos
-          podem não estar disponíveis quando a busca ao vivo está desativada.
-        </p>
 
         {chainsState === "ready" && implementedChains.length > 0 && (
           <div className="intro__chains">

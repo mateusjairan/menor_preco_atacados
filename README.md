@@ -16,7 +16,7 @@ de madrugada em um snapshot no D1.
   incremental, retries com backoff/jitter e orçamento de subrequests.
 - **Frontend:** React + Vite, servido por Cloudflare Workers Static Assets.
 - **Runtime:** `fetch` nativo da Cloudflare, cache de 5 min, rate limit por rede
-  e cache/single-flight de leitura de snapshot.
+  e cache/single-flight de busca e de leitura de snapshot.
 - **Testes:** Vitest, 100% offline (fake HTTP, fake de repositório em memória).
 
 A versão Python/Streamlit foi preservada em [`legacy-python/`](legacy-python/)
@@ -74,9 +74,9 @@ pool com motivo em `/api/chains` e no seletor:
 - **Captura agendada de madrugada** em D1 (`capture_runs`, `capture_run_chains`,
   `products`, `price_history`, `capture_terms`, `capture_term_products`), com
   upsert incremental e histórico de mudança de preço.
-- `/api/search` serve os termos monitorados do snapshot e usa fallback ao vivo
-  somente com opt-in explícito (`SEARCH_LIVE_FALLBACK=true`; padrão `false`),
-  informando `source: "snapshot" | "live"`, `capturedAt` e `snapshotRunId`.
+- `/api/search` é **busca ao vivo** nos catálogos das redes selecionadas para
+  qualquer termo, com cache, single-flight, rate limit e erro isolado por fonte,
+  informando `source: "live"`, `capturedAt: null` e `snapshotRunId: null`.
 - Status operacional em `GET /api/snapshot`.
 - Filtros/ordenação na tabela e exportação CSV compatível com Excel BR.
 - Matching cross-chain por EAN e fuzzy, backfill de tamanho por EAN.
@@ -172,7 +172,6 @@ npx wrangler secret put MERCADAPP_CLIENT_ID
 | `VIPCOMMERCE_LOJA_KEY` | vazio | Chave pública de loja do VipCommerce |
 | `MERCADAPP_CLIENT_ID` | vazio | `client_id` público do Mercadapp/Merconnect |
 | `MERCADAPP_ORIGIN` | vazio | Override opcional de `Origin`/`Referer`; padrão derivado do `baseUrl` da rede |
-| `SEARCH_LIVE_FALLBACK` | `false` | Opt-in para busca ao vivo em termos não capturados no snapshot |
 | `CAPTURE_BATCH_SIZE` | `1` | Redes capturadas por tick de cron (1–2; 1 é o recomendado no Worker Free) |
 | `CAPTURE_RETENTION_DAYS` | `45` | Retenção de execuções antigas e histórico de preços (1–365 dias) |
 | `CAPTURE_MAX_ATTEMPTS` | `2` | Tentativas por rede na captura (1–4) |
@@ -280,16 +279,13 @@ execução), `capture_terms` e `capture_term_products` (termos monitorados).
   `publishedAt` do snapshot, preservando `ETag`/`304`). A UI `/cesta` usa
   timeout de 15s. Sem DB ou sem snapshot publicado responde
   `503 snapshot_unavailable` com mensagem clara.
-- **`GET /api/search`** procura o termo normalizado (`normalizeName`) entre os
-  termos monitorados do snapshot. Se encontrado, monta a resposta (ranking,
-  produtos, insights) a partir dos produtos persistidos com
-  `source: "snapshot"` e `capturedAt`; rede sem linha em `capture_terms` para o
-  termo aparece com erro explícito (`termo não capturado no snapshot`), nunca
-  com zero/null silencioso. O cache devolve o `term` da requisição atual e usa
-  chave normalizada. Se o termo não foi capturado, usa a busca ao vivo somente
-  com `SEARCH_LIVE_FALLBACK=true` (opt-in; padrão `false`) e marca
-  `source: "live"`, `capturedAt: null`; sem opt-in responde
-  `503 snapshot_unavailable` listando os termos monitorados.
+- **`GET /api/search`** faz **busca ao vivo** nos catálogos das redes
+  selecionadas para qualquer termo (`buildSearchResponse`/agregador/adapters),
+  sem consultar o snapshot nem bloquear termos não monitorados. Usa cache de
+  busca por termo normalizado (`normalizeName`), single-flight para requisições
+  concorrentes e erro isolado por fonte; devolve `source: "live"`,
+  `capturedAt: null` e `snapshotRunId: null`. O cache devolve o `term` da
+  requisição atual e erros de fonte ficam em cache por no máximo 60s.
 - **`GET /api/snapshot`** expõe o estado operacional (sem dados sensíveis):
   `databaseAvailable`, `available`, `snapshotRunId`, `runDate`, `capturedAt`,
   `publishedAt`, `lastRun` (status, iniciada/concluída, total/concluídas/erro/
@@ -366,12 +362,12 @@ captcha, challenge JS ou login.
 | `GET /api/health` | Status do Worker |
 | `GET /api/chains` | Redes, disponibilidade e flags de configuração |
 | `GET /api/snapshot` | Estado do último snapshot e da última execução de captura |
-| `GET /api/search?q=leite&chains=atacadao,saoluiz,mateus&reverse=1&pages=2` | Busca no snapshot (ou fallback ao vivo) |
+| `GET /api/search?q=leite&chains=atacadao,saoluiz,mateus&reverse=1&pages=2` | Busca ao vivo nos catálogos das redes |
 | `GET /api/basket?chains=atacadao,saoluiz&city=Fortaleza` | Cesta básica lida do snapshot |
 
 `GET /api/search` devolve o payload normalizado: resultados por rede, produtos,
 ranking, resumo de mercado, insights, linhas da tabela e fontes, além de
-`source`, `capturedAt` e `snapshotRunId`. Quando a cota de entrada é excedida, a
+`source: "live"`, `capturedAt: null` e `snapshotRunId: null`. Quando a cota de entrada é excedida, a
 API responde `429` com o erro `rate_limited` e o header `Retry-After`. As
 respostas incluem `ETag` e aceitam `If-None-Match` (`304` sem corpo).
 
@@ -393,7 +389,8 @@ flowchart LR
     CRON[Cron madrugada UTC 06-08] --> CAP[Pipeline de captura em lotes]
     CAP -->|1 rede/tick + retries| EXT[Catálogos das redes]
     CAP --> D1[(D1: snapshots, produtos, histórico)]
-    D1 --> API[Hono no Worker]
+    EXT -->|/api/search ao vivo| API[Hono no Worker]
+    D1 -->|/api/basket no snapshot| API
     API --> SPA[React + Vite /cesta e /comparar]
 ```
 
@@ -404,9 +401,8 @@ flowchart LR
    muda; `price_history` registra apenas mudanças de preço; o snapshot JSON da
    rede fica em `capture_run_chains`. A execução só é publicada quando todas as
    redes terminam (`completed`).
-3. **Leitura** — `/api/basket` e `/api/search` (termos monitorados) leem o D1
-   sem chamar upstream; `/api/search` mantém fallback ao vivo opcional para
-   termos não capturados.
+3. **Leitura** — `/api/basket` lê somente o snapshot do D1 sem chamar upstream;
+   `/api/search` consulta os catálogos ao vivo para qualquer termo.
 4. **Normalização e matching** — `src/units.ts` extrai conteúdo total do nome
    (`dúzia`/`dz`, `COM N`, `C10`, pão por `KG`, multipacks) e calcula preço por
    unidade-base; matching cross-chain usa EAN exato e fuzzy sem cruzar tamanhos.
@@ -443,7 +439,7 @@ src/adapters/mateus.ts       Tier B (Mateus Mais)
 src/adapters/vipcommerce.ts  Tier B (Pinheiro e Diniz)
 shared/types.ts              tipos compartilhados entre Worker e SPA
 shared/basket.ts             composição da cesta básica (12 itens)
-shared/terms.ts              termos monitorados (cesta + sugestões)
+shared/terms.ts              termos da captura agendada (cesta + sugestões)
 migrations/                  schema SQLite/D1
 web/                         React + Vite
 tests/                       testes offline (Vitest) + fake em memória do D1
@@ -453,14 +449,14 @@ legacy-python/               versão Python/Streamlit preservada
 
 ## Desempenho e orçamento de subrequests
 
-- **Requisições de usuário:** `/api/basket` e `/api/search` (snapshot) leem o
-  D1 — não chamam catálogos. `/cesta` faz uma única chamada para todas as redes
-  e filtros, com cache curto (30s para a cesta) e ETag/304; não há mais lotes no
-  navegador. `/api/basket` faz 2 consultas D1 no cache miss e 0 no HIT.
-- **Busca ao vivo (fallback):** desligada por padrão e só roda para termos não
-  capturados com `SEARCH_LIVE_FALLBACK=true`; respeita `HTTP_TIMEOUT`, throttle
-  de 2 req/s por rede, `UPSTREAM_RATE_LIMITER` e retries exponenciais com
-  jitter.
+- **Requisições de usuário:** `/api/basket` lê apenas o snapshot do D1 — não
+  chama catálogos. `/cesta` faz uma única chamada para todas as redes e filtros,
+  com cache curto (30s para a cesta) e ETag/304; não há lotes no navegador.
+  `/api/basket` faz 2 consultas D1 no cache miss e 0 no HIT.
+- **Busca ao vivo (`/api/search`):** consulta os catálogos das redes
+  selecionadas para qualquer termo, com cache de 5 min (erros por até 60s),
+  single-flight e erro isolado por fonte; respeita `HTTP_TIMEOUT`, throttle de
+  2 req/s por rede, `UPSTREAM_RATE_LIMITER` e retries exponenciais com jitter.
 - **Cron:** 1 rede/tick tem 17 buscas primárias + token/login/resolução de loja
   (1–3) + fallbacks/retries, tudo contabilizado no orçamento total de
   `CAPTURE_MAX_SUBREQUESTS=42` (HTTP + chamadas D1) por invocação. O Workers
@@ -474,9 +470,10 @@ legacy-python/               versão Python/Streamlit preservada
 - **Rate limit de entrada:** 60 unidades/min por cliente/localização;
   `/api/search` custa 5, `/api/basket` custa 10 e rotas baratas custam 1.
   Acima disso `429` com `Retry-After`.
-- **Cache:** busca/snapshot ficam em cache por `CACHE_TTL=300s` (erros por até
-  60s; `/api/basket` usa TTL curto de até 30s); respostas snapshot são
-  versionadas por `snapshotRunId`.
+- **Cache:** busca ao vivo e leitura de snapshot ficam em cache por
+  `CACHE_TTL=300s` (erros de busca por até 60s; `/api/basket` usa TTL curto de
+  até 30s); respostas de busca são versionadas por termo/redes/páginas e a cesta
+  por filtros/cidade.
 - **Mercadapp:** um token OAuth por isolate/client_id (single-flight entre as
   8 marcas), sem persistir token; Origin/Referer derivado do `baseUrl` de cada
   marca.
@@ -497,23 +494,26 @@ Os testes são 100% offline: usam fakes de cliente HTTP, adapters falsos e um
 fake em memória do repositório de snapshots (`tests/memory-store.ts`). Cobrem
 ticks sucessivos até finalizar execução, claim/lote, retry/backoff, erro
 parcial/definitivo, idempotência, upsert incremental/histórico, retenção,
-`/api/basket` lendo snapshot sem chamadas externas, `/api/search` snapshot vs.
-fallback, `/api/snapshot`, valores de snapshot ausente/DB ausente e UI/rotas.
+`/api/basket` lendo snapshot sem chamadas externas, `/api/search` ao vivo para
+qualquer termo (cache, erro por fonte), `/api/snapshot`, valores de snapshot
+ausente/DB ausente e UI/rotas.
 O CI roda Node 22, Biome, typecheck, cobertura, build e smoke. Thresholds:
 75% statements, 65% branches, 70% functions e 80% lines.
 
 ## Limitações conhecidas
 
-- Preço do snapshot é o da captura da madrugada (madrugada de Fortaleza); pode
-  variar ao longo do dia, por loja/CEP, e não inclui clube/fidelidade.
+- O preço da cesta no snapshot é o da captura da madrugada (madrugada de
+  Fortaleza); pode variar ao longo do dia, por loja/CEP, e não inclui
+  clube/fidelidade. A busca `/api/search` consulta o catálogo ao vivo.
 - Enquanto não houver snapshot concluído (ou se o D1 estiver indisponível),
   `/api/basket` responde `503 snapshot_unavailable` e a UI mostra erro amigável
   com botão de tentar novamente.
 - O catálogo online varia por rede/loja; itens ausentes ficam como `partial`
   com `total: null` e nunca entram como zero.
-- Termos não monitorados em `/api/search` usam fallback ao vivo somente com
-  `SEARCH_LIVE_FALLBACK=true`; no padrão `false` retornam
-  `503 snapshot_unavailable` listando os termos monitorados.
+- `/api/search` é busca ao vivo: depende dos catálogos externos no momento da
+  consulta e pode retornar erro isolado por fonte (a resposta segue `200` com as
+  demais redes). Não há garantia de estoque/preço estável como no snapshot da
+  cesta.
 - No Workers Free (50 subrequests e 10 ms de CPU por invocação), a captura pode
   esgotar o orçamento de 42 e deixar termos como erro/ausentes; o snapshot
   publicado continua válido e as redes seguem nos próximos ticks. Para captura

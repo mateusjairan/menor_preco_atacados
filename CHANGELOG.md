@@ -2,6 +2,14 @@
 
 ## Não lançado
 
+- **Separa a busca ao vivo da cesta no snapshot:** `/api/search` volta a
+  consultar os catálogos das redes selecionadas para **qualquer termo**
+  (`buildSearchResponse`/agregador/adapters), com cache de busca, single-flight,
+  rate limit e erro isolado por fonte, sem consultar nem bloquear por termos do
+  snapshot (`source: "live"`, `capturedAt: null`, `snapshotRunId: null`).
+  `/api/basket` e `/cesta` continuam **100% snapshot do D1** (sem catálogos
+  externos por request). Remove `SEARCH_LIVE_FALLBACK` de config/wrangler/
+  `.dev.vars.example` e a mensagem "Termo não está na captura diária" da API/UI.
 - Remove o **R Center Supermercados** do pool ativo por decisão do dono, pois
   a rede usa proteção anti-bot/challenge Cloudflare difícil de contornar (fora
   do escopo de compliance). O pool ativo fica com **12 redes implementadas**
@@ -19,10 +27,9 @@
   exponenciais com jitter, upsert incremental/histórico, retenção 45 dias e
   publicação só ao completar. `/api/basket` lê somente o snapshot (sem
   adapters/upstream) com `source`, `capturedAt` e `snapshotRunId`, retornando
-  `503 snapshot_unavailable` sem snapshot/DB; `/api/search` usa snapshot para
-  termos monitorados e fallback ao vivo via `SEARCH_LIVE_FALLBACK`; novo
-  `GET /api/snapshot`; `/cesta` volta a fazer uma única chamada rápida (sem
-  lotes no cliente) e exibe a data da captura.
+  `503 snapshot_unavailable` sem snapshot/DB; novo `GET /api/snapshot`; `/cesta`
+  volta a fazer uma única chamada rápida (sem lotes no cliente) e exibe a data
+  da captura. (A busca `/api/search` foi mantida ao vivo, ver item acima.)
 - Adiciona `npm run seed:snapshot` (`scripts/seed-snapshot.mjs`): pipeline
   inicial local que cria um snapshot publicado de demonstração para as 12 redes
   no D1 local (`.wrangler/state`), com produtos, termos, histórico e snapshot
@@ -36,10 +43,8 @@
   gravação em batch único atômico, produto inalterado atualiza
   `collected_at`/`last_seen_at` sem histórico, `markChainError` preserva
   snapshot parcial/erro, execução toda em erro vira `failed` sem sobrescrever o
-  snapshot anterior, re-seed de execução sem linhas, `/api/search` marca rede
-  sem linha em `capture_terms` como `termo não capturado no snapshot` e cache
-  devolve `term` atual, fallback live desligado por padrão
-  (`SEARCH_LIVE_FALLBACK=false`, opt-in `true`), cache curto de `/api/basket`
+  snapshot anterior, re-seed de execução sem linhas, cache de busca devolve
+  `term` atual, cache curto de `/api/basket`
   (até 30s; 2 consultas D1 no miss, 0 no HIT), timeout de `/cesta` reduzido para
   15s, staging em D1 separado (`radar-preco-ce-staging-db`) com cron desligado,
   docs corrigidas (incluindo CPU Free de 10 ms e recomendação de Workers Paid
