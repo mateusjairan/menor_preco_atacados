@@ -2,8 +2,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { SearchResponse } from "../shared/types";
+import type { BasketResponse, SearchResponse } from "../shared/types";
 import { App } from "../web/App";
+import { buildBasketQuery } from "../web/client";
+import { BasketDashboard, BasketPage } from "../web/components/BasketPage";
 import { PriceBars } from "../web/components/PriceBars";
 import { ResultsDashboard } from "../web/components/ResultsDashboard";
 
@@ -15,7 +17,7 @@ const data: SearchResponse = {
   cached: true,
   results: [
     {
-      chain: "São Luiz Supermercado",
+      chain: "São Luiz",
       slug: "saoluiz",
       products: [],
       error: null,
@@ -27,7 +29,7 @@ const data: SearchResponse = {
     {
       key: "1",
       product: "Leite Integral 1L",
-      chain: "São Luiz Supermercado",
+      chain: "São Luiz",
       chainSlug: "saoluiz",
       price: 5.49,
       size: "1 L",
@@ -38,7 +40,7 @@ const data: SearchResponse = {
   ],
   sources: [
     {
-      chain: "São Luiz Supermercado",
+      chain: "São Luiz",
       slug: "saoluiz",
       items: 1,
       elapsedMs: 10,
@@ -87,6 +89,203 @@ describe("renderização da SPA", () => {
 
     expect(html).toContain("Redes consultadas");
     expect(html).toContain("Buscar");
+    expect(html).toContain('href="/cesta"');
+  });
+
+  it("renderiza a cesta básica na rota /cesta com composição e carregamento", () => {
+    const html = renderToStaticMarkup(
+      createElement(App, { initialRoute: "basket" }),
+    );
+
+    expect(html).toContain("Cesta básica");
+    expect(html).toContain("Composição da cesta");
+    expect(html).toContain("Arroz");
+    expect(html).toContain("5 kg");
+    expect(html).toContain("Leite integral");
+    expect(html).toContain("Manteiga");
+    expect(html).toContain("200 g");
+    expect(html).toContain("Buscando os 12 itens em cada rede");
+    expect(html).toContain('href="/comparar"');
+  });
+
+  it("renderiza o dashboard da cesta com melhor rede, ranking e parciais", () => {
+    const basketData: BasketResponse = {
+      generatedAt: "2026-01-01T00:00:00.000Z",
+      city: null,
+      chains: ["saoluiz", "superlagoa"],
+      composition: [
+        {
+          id: "arroz",
+          label: "Arroz",
+          sizeLabel: "5 kg",
+          targetSize: 5,
+          targetUnit: "kg",
+        },
+      ],
+      ranking: [
+        {
+          chain: "São Luiz",
+          chainSlug: "saoluiz",
+          city: "Fortaleza",
+          marketName: "Miguel Dias",
+          total: 120.5,
+          found: 12,
+          totalItems: 12,
+          coverage: 1,
+          complete: true,
+          items: [
+            {
+              itemId: "arroz",
+              label: "Arroz",
+              targetSize: 5,
+              targetUnit: "kg",
+              sizeLabel: "5 kg",
+              price: 24.9,
+              url: "https://example.test/arroz",
+              product: {
+                chain: "São Luiz",
+                chainSlug: "saoluiz",
+                name: "Arroz Tipo 1 5kg",
+                brand: null,
+                ean: null,
+                price: 24.9,
+                listPrice: null,
+                packageSize: 5,
+                packageUnit: "kg",
+                unitPrice: 4.98,
+                url: "https://example.test/arroz",
+                imageUrl: null,
+                collectedAt: "2026-01-01T00:00:00.000Z",
+                access: "reverse",
+              },
+            },
+          ],
+          missing: [],
+          error: null,
+          elapsedMs: 10,
+        },
+        {
+          chain: "Super Lagoa",
+          chainSlug: "superlagoa",
+          city: "Fortaleza",
+          marketName: "Parangaba",
+          total: 140,
+          found: 12,
+          totalItems: 12,
+          coverage: 1,
+          complete: true,
+          items: [],
+          missing: [],
+          error: null,
+          elapsedMs: 10,
+        },
+      ],
+      partial: [
+        {
+          chain: "Moranguinho",
+          chainSlug: "moranguinho",
+          city: "Horizonte",
+          marketName: "Horizonte",
+          total: null,
+          found: 10,
+          totalItems: 12,
+          coverage: 10 / 12,
+          complete: false,
+          items: [],
+          missing: [
+            {
+              itemId: "pao",
+              label: "Pão",
+              targetSize: 0.5,
+              targetUnit: "kg",
+              sizeLabel: "500 g",
+            },
+          ],
+          error: null,
+          elapsedMs: 10,
+        },
+      ],
+      best: {
+        chain: "São Luiz",
+        chainSlug: "saoluiz",
+        city: "Fortaleza",
+        marketName: "Miguel Dias",
+        total: 120.5,
+      },
+      savingsVsNext: {
+        chain: "Super Lagoa",
+        chainSlug: "superlagoa",
+        total: 140,
+        brl: 19.5,
+        pct: 19.5 / 140,
+      },
+      savingsVsWorst: {
+        chain: "Super Lagoa",
+        chainSlug: "superlagoa",
+        total: 140,
+        brl: 19.5,
+        pct: 19.5 / 140,
+      },
+      partialOnly: false,
+      message:
+        "Redes com cobertura parcial ou erro ficaram fora do ranking da cesta.",
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(BasketDashboard, { data: basketData }),
+    );
+
+    expect(html).toContain("Menor cesta completa");
+    expect(html).toContain("São Luiz");
+    expect(html).toContain("R$ 120,50");
+    expect(html).toContain("R$ 19,50");
+    expect(html).toContain("Ranking das cestas completas");
+    expect(html).toContain("Super Lagoa");
+    expect(html).toContain("Fora do ranking");
+    expect(html).toContain("Moranguinho");
+    expect(html).toContain("Pão (500 g)");
+    expect(html).toContain("https://example.test/arroz");
+  });
+
+  it("renderiza aviso quando nenhuma rede completa a cesta", () => {
+    const html = renderToStaticMarkup(
+      createElement(BasketDashboard, {
+        data: {
+          generatedAt: "2026-01-01T00:00:00.000Z",
+          city: null,
+          chains: [],
+          composition: [],
+          ranking: [],
+          partial: [],
+          best: null,
+          savingsVsNext: null,
+          savingsVsWorst: null,
+          partialOnly: true,
+          message:
+            "Nenhuma rede encontrou os 12 itens da cesta; os resultados parciais estão ordenados por cobertura e não têm total fechado.",
+        } as BasketResponse,
+      }),
+    );
+
+    expect(html).toContain("Nenhuma rede completou a cesta");
+    expect(html).toContain("cobertura");
+  });
+
+  it("monta a query da cesta no client", () => {
+    expect(buildBasketQuery()).toBe("/api/basket");
+    expect(buildBasketQuery({ city: "Fortaleza" })).toBe(
+      "/api/basket?city=Fortaleza",
+    );
+    expect(
+      buildBasketQuery({ chains: ["atacadao", "rcenter"], city: "Fortaleza" }),
+    ).toBe("/api/basket?chains=atacadao%2Crcenter&city=Fortaleza");
+  });
+
+  it("renderiza BasketPage isoladamente", () => {
+    const html = renderToStaticMarkup(createElement(BasketPage));
+    expect(html).toContain("Cesta básica");
+    expect(html).toContain("Todas as cidades");
+    expect(html).toContain("Arroz");
   });
 
   it("renderiza a tabela com filtros estilo Excel", () => {
@@ -126,8 +325,8 @@ describe("renderização da SPA", () => {
         comparison: [
           { chain: "Atacadão", product, unitPrice: 5.49 },
           {
-            chain: "São Luiz Supermercado",
-            product: { ...product, chain: "São Luiz Supermercado", price: 6 },
+            chain: "São Luiz",
+            product: { ...product, chain: "São Luiz", price: 6 },
             unitPrice: 6,
           },
         ],

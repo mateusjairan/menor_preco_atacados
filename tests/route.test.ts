@@ -21,6 +21,13 @@ describe("rotas da SPA", () => {
     expect(ROUTE_PATH.compare).toBe("/comparar");
   });
 
+  it("mapeia /cesta para a cesta básica", () => {
+    expect(routeFromPath("/cesta")).toBe("basket");
+    expect(routeFromPath("/cesta/")).toBe("basket");
+    expect(ROUTE_PATH.basket).toBe("/cesta");
+    expect(isKnownPath("/cesta")).toBe(true);
+  });
+
   it("mapeia a raiz e caminhos desconhecidos para a introdução", () => {
     expect(routeFromPath("/")).toBe("intro");
     expect(routeFromPath("/desconhecido")).toBe("intro");

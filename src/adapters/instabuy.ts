@@ -1,10 +1,11 @@
 /**
- * Adapter Instabuy (São Luiz Supermercado).
+ * Adapter Instabuy/IBEcom (Tier B) — ex.: R Center Supermercados.
  *
- * A loja São Luiz usa a plataforma Instabuy/IBEcom. O fluxo é o mesmo do
- * front-end público: identifica a loja, envia `x-store-id` e consulta a busca.
- * A API fica em `api.ibecom.com.br` e é protegida por Cloudflare; em alguns
- * ambientes ela responde 403/429.
+ * O fluxo é o mesmo do front-end público: identifica a loja pelo storeId
+ * público, envia `X-IB-Store-Id` e consulta a busca. A API fica em
+ * `api.ibecom.com.br` e é protegida por Cloudflare; em alguns ambientes ela
+ * responde 403/429. O São Luiz do Ceará não usa mais Instabuy: está no
+ * adapter Mercadapp/Merconnect.
  */
 
 import type { Product } from "../../shared/types";

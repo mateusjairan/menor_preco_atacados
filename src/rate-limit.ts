@@ -12,6 +12,8 @@
 export const RATE_LIMIT_PERIOD_SECONDS = 60;
 export const RATE_LIMIT_MAX_REQUESTS = 60;
 export const SEARCH_RATE_LIMIT_COST = 5;
+/** A cesta dispara 12 buscas por rede; pesa mais que uma busca simples. */
+export const BASKET_RATE_LIMIT_COST = 10;
 const MEMORY_MAX_ENTRIES = 10_000;
 
 export interface RateLimitOptions {

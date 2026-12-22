@@ -2,6 +2,18 @@
 
 ## Não lançado
 
+- Corrige o São Luiz: o slug `saoluiz` passa a representar a rede cearense
+  (Mercadinhos São Luiz, Mercadapp/Merconnect brand 221, loja Miguel Dias 386),
+  removendo a configuração anterior que apontava para uma loja de Brasília/DF.
+- Adiciona o adapter Mercadapp/Merconnect e inclui Super Lagoa, Carnaúba,
+  Araripe, Moranguinho, Super MiniBox, Armazém Fortali e Super Cumbuco, além do
+  R Center Supermercados no adapter Instabuy existente.
+- Inclui Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa, Frangolândia e
+  Centerbox como Tier C com motivo documentado (junto com Assaí).
+- Adiciona a feature de cesta básica: `shared/basket.ts`, `src/basket.ts`,
+  `GET /api/basket` e página `/cesta`, com ranking só de cestas completas,
+  cobertura parcial fora do ranking e economia em R$/%.
+
 - Limita `run_worker_first` a `/api` e `/api/*` e adiciona `web/public/_headers`
   com CSP, HSTS, COOP/CORP, Permissions Policy e cache imutável para assets;
   HTML/CSS/JS deixam de consumir requests e logs do Worker.
@@ -41,11 +53,9 @@
 
 ## v2.3.0 — 2026-12-05
 
-- Troca o **Cometa** pelo **São Luiz Supermercado**, rede mais popular de
-  Fortaleza/Ceará e líder de faturamento no estado.
-- Mantém a plataforma Instabuy/IBEcom, agora com o ObjectId público
-  `62e14cdf304c2fd7d2f8e005` no header `X-IB-Store-Id` e fallback de resolução
-  por subdomínio/domínio. Validado ao vivo (18 itens para `leite condensado`).
+- Troca o **Cometa** pelo **São Luiz**, rede mais popular de Fortaleza/Ceará e
+  líder de faturamento no estado (a integração inicial foi corrigida no bloco
+  “Não lançado” para a loja cearense no Mercadapp/Merconnect).
 - Atualiza testes, README e documentação (`docs/api/saoluiz.md`).
 
 ## v2.2.0 — 2026-12-05

@@ -83,6 +83,6 @@
       }
     }
   }
-  // A chave VIPCOMMERCE_LOJA_KEY não vai no repositório.
-  // Local: .dev.vars | Produção: wrangler secret put VIPCOMMERCE_LOJA_KEY
+  // As chaves VIPCOMMERCE_LOJA_KEY e MERCADAPP_CLIENT_ID não vão no repositório.
+  // Local: .dev.vars | Produção: wrangler secret put <NOME>
 }

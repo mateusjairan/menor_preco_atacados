@@ -1,4 +1,8 @@
-import type { ChainsResponse, SearchResponse } from "../shared/types";
+import type {
+  BasketResponse,
+  ChainsResponse,
+  SearchResponse,
+} from "../shared/types";
 
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, {
@@ -45,4 +49,26 @@ export function fetchSearch(
   });
   if (params.pages) query.set("pages", String(params.pages));
   return getJson<SearchResponse>(`/api/search?${query.toString()}`, signal);
+}
+
+export interface BasketParams {
+  chains?: string[];
+  city?: string;
+}
+
+export function buildBasketQuery(params: BasketParams = {}): string {
+  const query = new URLSearchParams();
+  if (params.chains && params.chains.length > 0) {
+    query.set("chains", params.chains.join(","));
+  }
+  if (params.city) query.set("city", params.city);
+  const text = query.toString();
+  return text ? `/api/basket?${text}` : "/api/basket";
+}
+
+export function fetchBasket(
+  params: BasketParams = {},
+  signal?: AbortSignal,
+): Promise<BasketResponse> {
+  return getJson<BasketResponse>(buildBasketQuery(params), signal);
 }

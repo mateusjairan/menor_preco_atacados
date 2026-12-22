@@ -19,22 +19,39 @@ apenas como referência histórica. A aplicação ativa é a JavaScript.
 
 ## Escopo: Ceará
 
-O projeto mantém redes **com operação no Ceará**:
+O projeto mantém redes **com operação no Ceará** (15 implementadas):
 
-- **Atacado:** Atacadão e Atacadão Treichel.
-- **Regionais:** São Luiz Supermercado (Instabuy), Pinheiro (Bom Vizinho),
-  Diniz, Grupo Mateus e Villefort.
+- **Atacado:** Atacadão e Atacadão Treichel (VTEX).
+- **Mercadapp/Merconnect:** São Luiz (Fortaleza), Super Lagoa (Fortaleza),
+  Carnaúba (Fortaleza), Araripe (Fortaleza), Moranguinho (Horizonte),
+  Super MiniBox (Aracati), Armazém Fortali (Fortaleza) e Super Cumbuco
+  (Caucaia).
+- **Instabuy:** R Center Supermercados (loja de referência Messejana,
+  Fortaleza).
+- **VipCommerce:** Pinheiro (Bom Vizinho), Diniz e Villefort.
+- **Mateus Mais:** Grupo Mateus.
 
-Ficaram fora do pool:
+Ficaram fora do pool (Tier C, `implemented: false`, `access: "unsupported"`):
 
-- **GBarbosa**: saiu do Ceará; foi substituído pelo São Luiz.
-- **Mercantil Atacado** e **Hiperideal**: operação na Bahia.
-- **Nordestão**: operação no Rio Grande do Norte e Paraíba.
-- **Assaí**: tem loja no Ceará, mas não expõe catálogo público de produtos.
+- **Assaí:** sem catálogo público de produtos; compra online via app/parceiros.
+- **Carrefour:** API de catálogo responde 403/503.
+- **GPA / Pão de Açúcar:** API privada (Next.js) com preço por CEP.
+- **Sam's Club:** catálogo online exige login de sócio/CEP e API privada.
+- **Cometa:** delivery em Flutter/Firebase com backend custom sem API pública.
+- **Frangolândia:** só divulga encartes/ofertas.
+- **Centerbox:** app Instabuy sem storeId público resolvido e egress local
+  bloqueia `instabuy.app.br`.
+
+**Fora do escopo:** **GBarbosa** fechou as lojas do CE em outubro/2026 e não é
+incluído; **Mercantil Atacado** e **Hiperideal** operam na Bahia; **Nordestão**
+opera no Rio Grande do Norte e Paraíba; **Extra** é Next.js/Casas Bahia.
 
 ## O que o painel entrega
 
-- Busca em duas redes de atacado e cinco fontes regionais com operação no CE.
+- Busca em duas redes de atacado e treze fontes regionais com operação no CE.
+- **Cesta básica** em `/cesta` (API `GET /api/basket`): 12 itens com tamanho
+  exato, ranking somente de redes com 100% dos itens, cobertura parcial fora do
+  ranking com aviso explícito, melhor rede e economia em R$/%.
 - Ranking justo pelo conteúdo da embalagem, não pelo preço de etiqueta.
 - Normalização de multipacks: `6x350ml`, `pack c/ 6`, `leve 12 pague 11`,
   `2x2L` e kits do tipo `2L + 2L`.
@@ -50,12 +67,13 @@ Ficaram fora do pool:
 | Tier | Redes | Situação |
 |---|---|---|
 | A — API pública VTEX | Atacadão, Atacadão Treichel | Homologado |
-| B — API reversa | São Luiz (Instabuy); Pinheiro, Diniz e Villefort (VipCommerce); Grupo Mateus (Mateus Mais) | Experimental, habilitado por padrão |
-| C — fora do escopo | Assaí | Sem catálogo público |
+| B — API reversa | Mercadapp/Merconnect (São Luiz, Super Lagoa, Carnaúba, Araripe, Moranguinho, Super MiniBox, Armazém Fortali, Super Cumbuco); R Center (Instabuy); Pinheiro, Diniz e Villefort (VipCommerce); Grupo Mateus (Mateus Mais) | Experimental, habilitado por padrão |
+| C — fora do escopo | Assaí, Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa, Frangolândia e Centerbox | Sem catálogo público viável; motivo em `/api/chains` e no seletor |
 
 As fontes Tier B podem ser desligadas com `ENABLE_REVERSE_API=false`. As fontes
-VipCommerce exigem `VIPCOMMERCE_LOJA_KEY`; sem a chave, aparecem desabilitadas
-no seletor e o motivo é exibido no painel.
+Mercadapp exigem `MERCADAPP_CLIENT_ID` e as VipCommerce exigem
+`VIPCOMMERCE_LOJA_KEY` (valores públicos obtidos no bundle das plataformas, não
+versionados); sem a chave, aparecem desabilitadas no seletor com motivo.
 
 ## Como rodar
 
@@ -89,16 +107,24 @@ cp .dev.vars.example .dev.vars
 `VIPCOMMERCE_LOJA_KEY` é uma chave pública de loja obtida no bundle do site da
 plataforma (`lojaAuthJWT` no objeto de ambiente), mas **não é versionada**. A
 mesma chave atende Pinheiro, Diniz e Villefort e pode rotacionar quando a
-plataforma atualiza o bundle. Para as fontes VipCommerce funcionarem em
-produção, cadastre-a como secret:
+plataforma atualiza o bundle.
+
+`MERCADAPP_CLIENT_ID` é o `client_id` público do bundle do SPA da plataforma
+Mercadapp/Merconnect (veja [`docs/api/mercadapp.md`](docs/api/mercadapp.md)).
+Também **não é versionado** e pode rotacionar; `MERCADAPP_ORIGIN` permite trocar
+a origem padrão (`https://mercadinhossaoluiz.com.br`) usada nos headers
+`Origin`/`Referer`. O token OAuth obtido é anônimo e fica só em memória.
+
+Para as fontes funcionarem em produção, cadastre as chaves como secrets:
 
 ```bash
 npx wrangler secret put VIPCOMMERCE_LOJA_KEY
+npx wrangler secret put MERCADAPP_CLIENT_ID
 ```
 
 | Variável | Padrão | Função |
 |---|---|---|
-| `ENABLE_REVERSE_API` | `true` | Liga os adapters Tier B (São Luiz/Instabuy, Mateus e VipCommerce) |
+| `ENABLE_REVERSE_API` | `true` | Liga os adapters Tier B (Mercadapp, Instabuy, Mateus e VipCommerce) |
 | `RATE_LIMIT_ENABLED` | `true` | Liga o rate limit de entrada por cliente |
 | `HTTP_TIMEOUT` | `10` | Timeout por request, em segundos |
 | `MAX_PAGES` | `2` | Páginas por rede (50 itens VTEX, 20 no VipCommerce) |
@@ -109,6 +135,8 @@ npx wrangler secret put VIPCOMMERCE_LOJA_KEY
 | `MATEUS_LONGITUDE` | `-38.5267` | Longitude da praça Mateus |
 | `MATEUS_MARKET_ID` | vazio | Força uma loja específica do Mateus |
 | `VIPCOMMERCE_LOJA_KEY` | vazio | Chave pública de loja do VipCommerce |
+| `MERCADAPP_CLIENT_ID` | vazio | `client_id` público do Mercadapp/Merconnect |
+| `MERCADAPP_ORIGIN` | `https://mercadinhossaoluiz.com.br` | Origem para `Origin`/`Referer` no Mercadapp |
 
 ## Deploy na Cloudflare
 
@@ -167,12 +195,22 @@ challenge JS ou login.
 | `GET /api/health` | Status do Worker |
 | `GET /api/chains` | Redes, disponibilidade e flags de configuração |
 | `GET /api/search?q=leite&chains=atacadao,saoluiz,mateus&reverse=1&pages=2` | Busca agregada |
+| `GET /api/basket?chains=atacadao,treichel&city=Fortaleza&pages=1` | Cesta básica de 12 itens por rede |
 
 `GET /api/search` devolve o payload já normalizado: resultados por rede,
 produtos, ranking, resumo de mercado, insights, linhas da tabela e fontes.
 Quando a cota de entrada é excedida, a API responde `429` com o erro
 `rate_limited` e o header `Retry-After`. As respostas de busca incluem `ETag` e
 aceitam `If-None-Match` (retorno `304` sem corpo quando o payload não mudou).
+
+`GET /api/basket` aceita `chains` (opcional; padrão todas as redes implementadas
+e disponíveis), `city` (filtra redes da cidade mantendo as sem loja fixa) e
+`pages` (1 ou 2, padrão 1 para limitar o custo de 12 buscas por rede). Devolve
+`composition`, `ranking` (somente redes com 12/12 itens, do menor para o maior
+total), `partial` (cobertura parcial ou erro, com `total: null` e itens
+faltantes), `best`, `savingsVsNext`, `savingsVsWorst`, `partialOnly` e
+`message`. Usa o mesmo cache/single-flight/ETag da busca e consome 10 unidades
+do rate limit de entrada.
 
 ## Como funciona
 
@@ -183,18 +221,22 @@ flowchart LR
     API --> A[Aggregator]
     A --> AT[Atacadão]
     A --> T[Treichel]
-    A -.-> SL[São Luiz]
+    A -.-> M[Mercadapp: São Luiz e regionais]
+    A -.-> RC[R Center Instabuy]
     A -.-> P[Pinheiro]
     A -.-> D[Diniz]
     A -.-> GM[Grupo Mateus]
     A -.-> V[Villefort]
     A --> R[Matching + Ranking]
+    API --> B[Cesta básica]
+    B --> R
     R --> API
 ```
 
 1. **Coleta** — um adapter por plataforma, escolhido por
-   `ChainConfig.platform` (VTEX, Mateus Mais e VipCommerce), em paralelo com
-   `Promise.all`. Uma falha vira `ChainResult.error` e não derruba a busca.
+   `ChainConfig.platform` (VTEX, Mateus Mais, Instabuy, Mercadapp e
+   VipCommerce), em paralelo com `Promise.all`. Uma falha vira
+   `ChainResult.error` e não derruba a busca.
 2. **Normalização** — `src/units.ts` extrai o conteúdo total do nome e calcula
    `preço / conteúdo` na unidade base. Pack sem quantidade explícita fica sem
    preço unitário em vez de chutar.
@@ -206,6 +248,13 @@ flowchart LR
 5. **Ranking** — ordena por preço unitário; sem unidade vai para o fim. O painel
    destaca o menor geral, o menor por grupo e a economia do mesmo produto.
 6. **UI** — a SPA só apresenta. Nenhum HTTP de catálogo é feito no navegador.
+7. **Cesta básica** — `shared/basket.ts` define os 12 itens (arroz 5 kg, feijão
+   1 kg, óleo de soja 900 ml, açúcar 5 kg, café 500 g, leite integral 1 L,
+   macarrão 500 g, farinha 1 kg, ovos 12 un, pão 500 g, sal 1 kg e manteiga
+   200 g). `src/basket.ts` busca cada termo por rede (sequencialmente no mesmo
+   adapter para reaproveitar throttle/sessão), casa somente o tamanho/unidade
+   exato e filtra por tokens de nome/exclusão. Só entra no ranking quem tem
+   12/12 itens; item ausente nunca vale zero e a rede vai para `partial`.
 
 ## Estrutura
 
@@ -222,12 +271,15 @@ src/units.ts                 parse de tamanho e preço unitário
 src/matching.ts              EAN + fuzzy + agrupamento
 src/insights.ts              cobertura, comparação e insights
 src/aggregator.ts            orquestração paralela + ranking
+src/basket.ts                serviço da cesta básica + matching/ranking
 src/cache.ts                 Cache API + memória por isolate
 src/adapters/vtex.ts         Tier A
-src/adapters/instabuy.ts     Tier B (São Luiz Supermercado)
+src/adapters/instabuy.ts     Tier B (R Center Supermercados)
+src/adapters/mercadapp.ts    Tier B (São Luiz e regionais Mercadapp)
 src/adapters/mateus.ts       Tier B (Mateus Mais)
 src/adapters/vipcommerce.ts  Tier B (Pinheiro, Diniz e Villefort)
 shared/types.ts              tipos compartilhados entre Worker e SPA
+shared/basket.ts             composição da cesta básica (12 itens)
 web/                         React + Vite
 tests/                       testes offline (Vitest)
 docs/api/                    registro de APIs descobertas
@@ -244,13 +296,19 @@ legacy-python/               versão Python/Streamlit preservada
   localização (20 chamadas/10 s por rede). O throttle local continua cobrindo
   dev/testes sem binding.
 - A API tem rate limit de entrada de **60 unidades por minuto por cliente**;
-  `/api/search` consome 5 unidades e as rotas baratas consomem 1. Acima do
-  limite a resposta é `429` com `Retry-After`.
+  `/api/search` consome 5 unidades, `/api/basket` consome 10 e as rotas baratas
+  consomem 1. Acima do limite a resposta é `429` com `Retry-After`.
 - VipCommerce faz domínio + login + busca. A sessão fica em cache por isolate
   por até 10 minutos, então buscas seguintes com outros termos são mais rápidas.
+- Mercadapp faz um único token OAuth por isolate (válido por ~1h) e busca por
+  loja; o token é anônimo e só fica em memória.
 - Grupo Mateus faz lookup de loja + busca; a loja resolvida fica em cache.
 - A mesma busca fica 5 minutos no cache. Respostas com erro ficam no máximo
   60 segundos, para não segurar um 403/422 antigo.
+- A cesta dispara **12 buscas por rede** (uma por item), com 1 página por item
+  por padrão (12 requests/rede) e cache/single-flight próprios no endpoint. As
+  redes rodam em paralelo, mas os itens de cada rede rodam em sequência no mesmo
+  adapter para respeitar o throttle de 2 req/s. Com `pages=2` o custo dobra.
 - `MAX_PAGES=1` acelera a coleta, mas reduz a profundidade por rede.
 
 ## Testes e qualidade
@@ -283,13 +341,21 @@ Worker. Os thresholds atuais são 75% statements, 65% branches, 70% functions e
 - Pinheiro, Diniz e Villefort dependem da chave pública de loja do VipCommerce,
   configurada por `VIPCOMMERCE_LOJA_KEY` e não versionada. Essa chave pode
   rotacionar quando a plataforma atualiza o bundle.
-- A fonte do São Luiz é o Instabuy/IBEcom; o adapter usa o header
-  `X-IB-Store-Id` com o ObjectId público da loja. A API foi validada ao vivo,
-  mas o comportamento pode variar por egress.
-- O egress da Cloudflare pode ser bloqueado por alguma rede; a falha é isolada
-  por fonte.
-- Assaí não expõe catálogo público de produtos; a compra online é via app ou
-  parceiros de delivery.
+- As redes Mercadapp/Merconnect (São Luiz e regionais) dependem do
+  `client_id` público configurado em `MERCADAPP_CLIENT_ID`, também não
+  versionado e sujeito a rotação. O token OAuth é anônimo e fica em memória.
+  Sortimento e preço variam por loja/marca; algumas lojas não têm todos os
+  tamanhos da cesta no catálogo online.
+- R Center usa Instabuy/IBEcom com o ObjectId público da loja no header
+  `X-IB-Store-Id`; a API pode responder 403/429 conforme o egress.
+- O egress da Cloudflare ou local pode ser bloqueado por alguma rede; a falha é
+  isolada por fonte, inclusive na cesta.
+- A cesta só ranqueia redes com 12/12 itens; tamanhos diferentes nunca são
+  aceitos. Se nenhuma rede completar, a resposta marca `partialOnly` e lista as
+  parciais por cobertura, sem total fechado.
+- Tier C (Assaí, Carrefour, GPA/Pão de Açúcar, Sam's Club, Cometa,
+  Frangolândia e Centerbox) não tem catálogo público viável de preços; ficam
+  visíveis como fora do pool com o motivo documentado.
 
 ## Compliance
 
@@ -301,14 +367,14 @@ Worker. Os thresholds atuais são 75% statements, 65% branches, 70% functions e
 - Nenhum dado pessoal é armazenado.
 - Se uma rede bloquear de forma consistente, ela deve ser removida ou desligada
   em vez de contornada.
-- São Luiz, Pinheiro, Diniz, Villefort e Grupo Mateus usam endpoints anônimos do
-  próprio front-end, atrás de feature flag; não há login de cliente, token de
-  usuário ou contorno de proteção.
+- São Luiz e regionais Mercadapp, R Center, Pinheiro, Diniz, Villefort e Grupo
+  Mateus usam endpoints anônimos do próprio front-end, atrás de feature flag;
+  não há login de cliente, token de usuário ou contorno de proteção.
 
 ## Roadmap
 
 - [ ] Histórico de preços em D1/KV e alertas.
-- [ ] Comparação de cesta completa.
+- [x] Comparação de cesta básica (`/cesta` e `GET /api/basket`).
 - [ ] Páginas públicas por produto, com SEO.
 - [ ] Expansão opcional para outras praças do Nordeste.
 - [ ] Adapter do Assaí somente com API de parceiro/feed oficial.

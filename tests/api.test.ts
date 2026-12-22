@@ -1,11 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SearchResponse } from "../shared/types";
+import type { BasketResponse, SearchResponse } from "../shared/types";
 import { clearCache } from "../src/cache";
 import { resetMemoryRateLimiter } from "../src/rate-limit";
 import { clearSingleFlight } from "../src/single-flight";
 
-const { mockSearchResponse } = vi.hoisted(() => {
+const { mockBasketResponse, mockSearchResponse } = vi.hoisted(() => {
+  const basketResponse = {
+    generatedAt: "2026-01-01T00:00:00.000Z",
+    city: null,
+    chains: ["atacadao"],
+    composition: [],
+    ranking: [],
+    partial: [],
+    best: null,
+    savingsVsNext: null,
+    savingsVsWorst: null,
+    partialOnly: false,
+    message: null,
+  } as BasketResponse;
+
   const response = {
     term: "leite",
     chains: ["saoluiz"],
@@ -13,7 +27,7 @@ const { mockSearchResponse } = vi.hoisted(() => {
     generatedAt: "2026-01-01T00:00:00.000Z",
     results: [
       {
-        chain: "São Luiz Supermercado",
+        chain: "São Luiz",
         slug: "saoluiz",
         products: [],
         error: null,
@@ -24,7 +38,7 @@ const { mockSearchResponse } = vi.hoisted(() => {
     rows: [],
     sources: [
       {
-        chain: "São Luiz Supermercado",
+        chain: "São Luiz",
         slug: "saoluiz",
         items: 0,
         elapsedMs: 10,
@@ -54,18 +68,31 @@ const { mockSearchResponse } = vi.hoisted(() => {
     groupCount: 0,
     similarGroups: 0,
   };
-  return { mockSearchResponse: response as SearchResponse };
+  return {
+    mockBasketResponse: basketResponse,
+    mockSearchResponse: response as SearchResponse,
+  };
 });
 
 vi.mock("../src/service", () => ({
   buildSearchResponse: vi.fn(async () => mockSearchResponse),
 }));
 
+vi.mock("../src/basket", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/basket")>();
+  return {
+    ...actual,
+    buildBasketResponse: vi.fn(async () => mockBasketResponse),
+  };
+});
+
 const { buildSearchResponse } = await import("../src/service");
+const { buildBasketResponse } = await import("../src/basket");
 const { app } = await import("../src/app");
 
 const env = {
   ENABLE_REVERSE_API: "true",
+  MERCADAPP_CLIENT_ID: "client-teste",
   ASSETS: {
     // Simula `not_found_handling: "single-page-application"`: qualquer rota
     // desconhecida devolve o index.html com 200.
@@ -82,6 +109,7 @@ beforeEach(() => {
   clearSingleFlight();
   resetMemoryRateLimiter();
   vi.mocked(buildSearchResponse).mockClear();
+  vi.mocked(buildBasketResponse).mockClear();
 });
 
 describe("API Hono", () => {
@@ -117,11 +145,13 @@ describe("API Hono", () => {
       }>;
       reverseEnabled: boolean;
       vipCommerceKeyConfigured: boolean;
+      mercappClientIdConfigured: boolean;
     };
 
-    expect(body.chains).toHaveLength(8);
+    expect(body.chains).toHaveLength(22);
     expect(body.reverseEnabled).toBe(true);
     expect(body.vipCommerceKeyConfigured).toBe(false);
+    expect(body.mercappClientIdConfigured).toBe(true);
     expect(
       body.chains.find((chain) => chain.slug === "assai")?.implemented,
     ).toBe(false);
@@ -139,7 +169,18 @@ describe("API Hono", () => {
     expect(
       body.chains.find((chain) => chain.slug === "saoluiz")?.available,
     ).toBe(true);
-    expect(body.chains.some((chain) => chain.slug === "cometa")).toBe(false);
+    expect(
+      body.chains.find((chain) => chain.slug === "saoluiz")?.platform,
+    ).toBe("mercadapp");
+    expect(
+      body.chains.find((chain) => chain.slug === "rcenter")?.available,
+    ).toBe(true);
+    expect(
+      body.chains.find((chain) => chain.slug === "superlagoa")?.available,
+    ).toBe(true);
+    expect(
+      body.chains.find((chain) => chain.slug === "cometa")?.implemented,
+    ).toBe(false);
     expect(body.chains.some((chain) => chain.slug === "gbarbosa")).toBe(false);
     expect(body.chains.some((chain) => chain.slug === "mercantil")).toBe(false);
     expect(body.chains.some((chain) => chain.slug === "hiperideal")).toBe(
@@ -295,6 +336,66 @@ describe("API Hono", () => {
     const body = (await response.json()) as { error: string };
     expect(body.error).toBe("internal_error");
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("executa a cesta, cacheia e aceita filtros de cidade/redes", async () => {
+    const first = await app.request(
+      "/api/basket?chains=atacadao&city=Fortaleza",
+      {},
+      env,
+    );
+    expect(first.status).toBe(200);
+    expect(first.headers.get("X-Radar-Cache")).toBe("MISS");
+    expect(await first.json()).toEqual({
+      ...mockBasketResponse,
+      cached: false,
+    });
+    expect(buildBasketResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chainSlugs: ["atacadao"],
+        city: "Fortaleza",
+        maxPages: 1,
+      }),
+    );
+
+    const second = await app.request(
+      "/api/basket?chains=atacadao&city=Fortaleza",
+      {},
+      env,
+    );
+    expect(second.status).toBe(200);
+    expect(second.headers.get("X-Radar-Cache")).toBe("HIT");
+    expect(await second.json()).toEqual({
+      ...mockBasketResponse,
+      cached: true,
+    });
+    expect(buildBasketResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("cesta padrão consulta todas as redes disponíveis", async () => {
+    const response = await app.request("/api/basket", {}, env);
+    expect(response.status).toBe(200);
+    const call = vi.mocked(buildBasketResponse).mock.calls[0]?.[0];
+    expect(call?.chainSlugs).toContain("saoluiz");
+    expect(call?.chainSlugs).toContain("rcenter");
+    expect(call?.city).toBeNull();
+  });
+
+  it("rejeita cesta sem redes válidas e aplica custo maior no rate limit", async () => {
+    const invalid = await app.request("/api/basket?chains=assai", {}, env);
+    expect(invalid.status).toBe(400);
+    expect(((await invalid.json()) as { error: string }).error).toBe(
+      "no_chains",
+    );
+
+    const limit = vi.fn(async () => ({ success: false }));
+    const rateEnv = {
+      ...(env as Record<string, unknown>),
+      RATE_LIMITER: { limit },
+    } as never;
+    const limited = await app.request("/api/basket", {}, rateEnv);
+    expect(limited.status).toBe(429);
+    expect(limit).toHaveBeenCalledWith({ key: "local", delta: 10 });
   });
 
   it("rota de API inexistente devolve 404 JSON", async () => {

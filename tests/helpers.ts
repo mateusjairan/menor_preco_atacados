@@ -32,6 +32,7 @@ export function makeConfig(overrides: Record<string, unknown> = {}): AppConfig {
   return createConfig({
     ENABLE_REVERSE_API: "true",
     CONTACT_EMAIL: "teste@example.com",
+    MERCADAPP_CLIENT_ID: "client-de-teste",
     ...overrides,
   });
 }

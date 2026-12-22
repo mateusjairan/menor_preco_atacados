@@ -17,11 +17,21 @@ export interface ChainConfig {
   platform: Platform;
   implemented: boolean;
   tier: Tier;
+  /** Cidade da loja de referência (usada no filtro da cesta). */
+  city?: string;
+  /** Nome público da loja de referência (ex.: "Miguel Dias"). */
+  marketName?: string;
   /** Tenant público do Instabuy, quando a plataforma for `instabuy`. */
   subdomain?: string;
   customDomain?: string;
   /** ID público da loja no Instabuy; evita a resolução por domínio. */
   storeId?: string;
+  /** Brand ID público no Mercadapp/Merconnect. */
+  brandId?: number;
+  /** ID público da loja de referência no Mercadapp/Merconnect. */
+  marketId?: number;
+  /** Motivo exibido na UI quando a rede fica fora do pool (Tier C). */
+  reason?: string;
 }
 
 export interface Bindings {
@@ -39,6 +49,8 @@ export interface Bindings {
   MATEUS_LONGITUDE?: string;
   MATEUS_MARKET_ID?: string;
   VIPCOMMERCE_LOJA_KEY?: string;
+  MERCADAPP_CLIENT_ID?: string;
+  MERCADAPP_ORIGIN?: string;
 }
 
 export type Env = Bindings & Record<string, unknown>;
@@ -56,6 +68,8 @@ export interface AppConfig {
   mateusLongitude: number;
   mateusMarketId: string;
   vipCommerceLojaKey: string;
+  mercadappClientId: string;
+  mercadappOrigin: string;
   pageSize: number;
   rateLimitPerSecond: number;
   globalTimeout: number;
@@ -88,18 +102,133 @@ export const TIER_A: ChainConfig[] = [
 
 // --- Tier B: API reversa/experimental ---------------------------------------
 export const TIER_B: ChainConfig[] = [
+  // Mercadapp/Merconnect — Grupo São Luiz e regionais cearenses.
   {
-    name: "São Luiz Supermercado",
+    name: "São Luiz",
     slug: "saoluiz",
-    baseUrl: "https://supermercadosaoluiz.instabuy.com.br",
-    access: "public",
-    region: "CE",
+    baseUrl: "https://mercadinhossaoluiz.com.br",
+    access: "reverse",
+    region: "Fortaleza/CE",
+    city: "Fortaleza",
+    marketName: "Miguel Dias",
+    platform: "mercadapp",
+    implemented: true,
+    tier: "B",
+    brandId: 221,
+    marketId: 386,
+  },
+  {
+    name: "Super Lagoa",
+    slug: "superlagoa",
+    baseUrl: "https://comprasonline.superlagoa.com.br",
+    access: "reverse",
+    region: "Fortaleza/CE",
+    city: "Fortaleza",
+    marketName: "Parangaba",
+    platform: "mercadapp",
+    implemented: true,
+    tier: "B",
+    brandId: 25,
+    marketId: 181,
+  },
+  {
+    name: "Carnaúba",
+    slug: "carnauba",
+    baseUrl: "https://carnaubasupermercados.com.br",
+    access: "reverse",
+    region: "Fortaleza/CE",
+    city: "Fortaleza",
+    marketName: "Aldeota",
+    platform: "mercadapp",
+    implemented: true,
+    tier: "B",
+    brandId: 27,
+    marketId: 65,
+  },
+  {
+    name: "Araripe",
+    slug: "araripe",
+    baseUrl: "https://supermercadoararipe.com.br",
+    access: "reverse",
+    region: "Fortaleza/CE",
+    city: "Fortaleza",
+    marketName: "Bom Jardim",
+    platform: "mercadapp",
+    implemented: true,
+    tier: "B",
+    brandId: 35,
+    marketId: 138,
+  },
+  {
+    name: "Moranguinho",
+    slug: "moranguinho",
+    baseUrl: "https://loja.supermercadomoranguinho.com.br",
+    access: "reverse",
+    region: "Horizonte/CE",
+    city: "Horizonte",
+    marketName: "Horizonte",
+    platform: "mercadapp",
+    implemented: true,
+    tier: "B",
+    brandId: 39,
+    marketId: 45,
+  },
+  {
+    name: "Super MiniBox",
+    slug: "minibox",
+    baseUrl: "https://lojaonline.superminibox.com",
+    access: "reverse",
+    region: "Aracati/CE",
+    city: "Aracati",
+    marketName: "Aracati Centro",
+    platform: "mercadapp",
+    implemented: true,
+    tier: "B",
+    brandId: 69,
+    marketId: 53,
+  },
+  {
+    name: "Armazém Fortali",
+    slug: "fortali",
+    baseUrl: "https://armazemfortali.com.br",
+    access: "reverse",
+    region: "Fortaleza/CE",
+    city: "Fortaleza",
+    marketName: "Messejana",
+    platform: "mercadapp",
+    implemented: true,
+    tier: "B",
+    brandId: 8,
+    marketId: 71,
+  },
+  {
+    name: "Super Cumbuco",
+    slug: "cumbuco",
+    baseUrl: "https://comprasonline.supercumbuco.com",
+    access: "reverse",
+    region: "Caucaia/CE",
+    city: "Caucaia",
+    marketName: "Caucaia",
+    platform: "mercadapp",
+    implemented: true,
+    tier: "B",
+    brandId: 245,
+    marketId: 391,
+  },
+  {
+    name: "R Center Supermercados",
+    slug: "rcenter",
+    baseUrl: "https://messejana.rcentersupermercado.com.br",
+    access: "reverse",
+    region: "Fortaleza/CE",
+    city: "Fortaleza",
+    marketName: "Messejana",
     platform: "instabuy",
     implemented: true,
     tier: "B",
-    subdomain: "supermercadosaoluiz",
-    customDomain: "supermercadosaoluizdf.com.br",
-    storeId: "62e14cdf304c2fd7d2f8e005",
+    subdomain: "messejana",
+    customDomain: "messejana.rcentersupermercado.com.br",
+    storeId: "6997527b384557fd9a27d83a",
   },
   {
     name: "Pinheiro (Bom Vizinho)",
@@ -143,7 +272,7 @@ export const TIER_B: ChainConfig[] = [
   },
 ];
 
-// --- Tier C: sem catálogo público (documentado, fora do pool de busca) -------
+// --- Tier C: sem catálogo público viável (documentado, fora do pool) ---------
 export const TIER_C: ChainConfig[] = [
   {
     name: "Assaí",
@@ -154,6 +283,75 @@ export const TIER_C: ChainConfig[] = [
     platform: "assai",
     implemented: false,
     tier: "C",
+    reason:
+      "Sem catálogo público de produtos; compra online via app/parceiros.",
+  },
+  {
+    name: "Carrefour",
+    slug: "carrefour",
+    baseUrl: "https://mercado.carrefour.com.br",
+    access: "unsupported",
+    region: "CE (rede nacional)",
+    platform: "assai",
+    implemented: false,
+    tier: "C",
+    reason: "API de catálogo responde 403/503; sem fonte pública estável.",
+  },
+  {
+    name: "GPA / Pão de Açúcar",
+    slug: "gpa",
+    baseUrl: "https://www.paodeacucar.com",
+    access: "unsupported",
+    region: "CE (rede nacional)",
+    platform: "assai",
+    implemented: false,
+    tier: "C",
+    reason: "API privada (Next.js) com preço por CEP e catálogo por loja.",
+  },
+  {
+    name: "Sam's Club",
+    slug: "samsclub",
+    baseUrl: "https://www.samsclub.com.br",
+    access: "unsupported",
+    region: "CE (rede nacional)",
+    platform: "assai",
+    implemented: false,
+    tier: "C",
+    reason: "Catálogo online exige login de sócio/CEP e API privada.",
+  },
+  {
+    name: "Cometa",
+    slug: "cometa",
+    baseUrl: "https://www.cometa.com.br",
+    access: "unsupported",
+    region: "CE",
+    platform: "assai",
+    implemented: false,
+    tier: "C",
+    reason: "Delivery em Flutter/Firebase com backend custom sem API pública.",
+  },
+  {
+    name: "Frangolândia",
+    slug: "frangolandia",
+    baseUrl: "https://www.frangolandia.com.br",
+    access: "unsupported",
+    region: "CE",
+    platform: "assai",
+    implemented: false,
+    tier: "C",
+    reason: "Só divulga encartes/ofertas, sem catálogo de preços consultável.",
+  },
+  {
+    name: "Centerbox",
+    slug: "centerbox",
+    baseUrl: "https://centerbox.app.instabuy.com.br",
+    access: "unsupported",
+    region: "CE",
+    platform: "assai",
+    implemented: false,
+    tier: "C",
+    reason:
+      "App Instabuy sem storeId público resolvido e egress local bloqueia instabuy.app.br.",
   },
 ];
 
@@ -174,6 +372,8 @@ const DEFAULTS = {
   mateusLongitude: -38.5267,
   mateusMarketId: "",
   vipCommerceLojaKey: "",
+  mercadappClientId: "",
+  mercadappOrigin: "https://mercadinhossaoluiz.com.br",
   pageSize: 50,
   rateLimitPerSecond: 2,
   globalTimeout: 20,
@@ -251,6 +451,11 @@ export function createConfig(env: Record<string, unknown> = {}): AppConfig {
       envString(env, "MATEUS_MARKET_ID") ?? DEFAULTS.mateusMarketId,
     vipCommerceLojaKey:
       envString(env, "VIPCOMMERCE_LOJA_KEY") ?? DEFAULTS.vipCommerceLojaKey,
+    mercadappClientId:
+      envString(env, "MERCADAPP_CLIENT_ID") ?? DEFAULTS.mercadappClientId,
+    mercadappOrigin: (
+      envString(env, "MERCADAPP_ORIGIN") ?? DEFAULTS.mercadappOrigin
+    ).replace(/\/+$/, ""),
     pageSize: DEFAULTS.pageSize,
     rateLimitPerSecond: DEFAULTS.rateLimitPerSecond,
     globalTimeout: DEFAULTS.globalTimeout,
@@ -262,13 +467,11 @@ export function chainAvailability(
   chain: ChainConfig,
   config: AppConfig,
 ): { available: boolean; reason: string | null; requiresKey: boolean } {
-  const requiresKey = chain.platform === "vipcommerce";
+  const requiresKey =
+    chain.platform === "vipcommerce" || chain.platform === "mercadapp";
 
   if (!chain.implemented || chain.access === "unsupported") {
-    const reason =
-      chain.slug === "assai"
-        ? "Sem catálogo público de produtos; compra online via app/parceiros."
-        : "Fonte sem catálogo público homologado.";
+    const reason = chain.reason ?? "Fonte sem catálogo público homologado.";
     return { available: false, reason, requiresKey };
   }
 
@@ -280,10 +483,19 @@ export function chainAvailability(
     };
   }
 
-  if (requiresKey && !config.vipCommerceLojaKey) {
+  if (chain.platform === "vipcommerce" && !config.vipCommerceLojaKey) {
     return {
       available: false,
       reason: "Configure VIPCOMMERCE_LOJA_KEY para usar esta fonte.",
+      requiresKey,
+    };
+  }
+
+  if (chain.platform === "mercadapp" && !config.mercadappClientId) {
+    return {
+      available: false,
+      reason:
+        "Configure MERCADAPP_CLIENT_ID para usar esta fonte (veja docs/api/mercadapp.md).",
       requiresKey,
     };
   }
@@ -298,6 +510,8 @@ export function getChainInfos(config: AppConfig): ChainInfo[] {
       name: chain.name,
       slug: chain.slug,
       region: chain.region,
+      city: chain.city ?? null,
+      marketName: chain.marketName ?? null,
       access: chain.access,
       platform: chain.platform,
       tier: chain.tier,

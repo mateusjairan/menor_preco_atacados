@@ -7,7 +7,13 @@
 
 export type PackageUnit = "kg" | "l" | "un";
 export type Access = "public" | "reverse" | "unsupported";
-export type Platform = "vtex" | "mateus" | "vipcommerce" | "instabuy" | "assai";
+export type Platform =
+  | "vtex"
+  | "mateus"
+  | "vipcommerce"
+  | "instabuy"
+  | "mercadapp"
+  | "assai";
 export type Tier = "A" | "B" | "C";
 
 export interface Product {
@@ -43,6 +49,10 @@ export interface ChainInfo {
   name: string;
   slug: string;
   region: string;
+  /** Cidade da loja de referência, quando a rede usa uma loja fixa. */
+  city: string | null;
+  /** Nome público da loja de referência (ex.: unidade Messejana). */
+  marketName: string | null;
   access: Access;
   platform: Platform;
   tier: Tier;
@@ -124,8 +134,104 @@ export interface ChainsResponse {
   chains: ChainInfo[];
   reverseEnabled: boolean;
   vipCommerceKeyConfigured: boolean;
+  mercappClientIdConfigured: boolean;
   defaultMaxPages: number;
   generatedAt: string;
+}
+
+/** Item que compõe a cesta básica padrão. */
+export interface BasketItemSpec {
+  id: string;
+  label: string;
+  searchTerm: string;
+  /** Conteúdo alvo da embalagem na unidade base (kg, l ou un). */
+  targetSize: number;
+  targetUnit: PackageUnit;
+  /** Grupos de tokens: cada grupo exige ao menos um token no nome. */
+  requiredTokens: string[][];
+  /** Tokens que descartam o produto (ex.: "farinha arroz" para arroz). */
+  excludedTokens: string[];
+}
+
+export interface BasketItemMatch {
+  itemId: string;
+  label: string;
+  targetSize: number;
+  targetUnit: PackageUnit;
+  sizeLabel: string;
+  product: Product;
+  price: number;
+  url: string;
+}
+
+export interface BasketMissingItem {
+  itemId: string;
+  label: string;
+  targetSize: number;
+  targetUnit: PackageUnit;
+  sizeLabel: string;
+}
+
+export interface BasketChainResult {
+  chain: string;
+  chainSlug: string;
+  city: string | null;
+  marketName: string | null;
+  /** Total da cesta, apenas quando completa (found === totalItems). */
+  total: number | null;
+  found: number;
+  totalItems: number;
+  /** Fração de itens encontrados (0..1). */
+  coverage: number;
+  complete: boolean;
+  items: BasketItemMatch[];
+  missing: BasketMissingItem[];
+  error: string | null;
+  elapsedMs: number;
+}
+
+export interface BasketSavings {
+  chain: string;
+  chainSlug: string;
+  total: number;
+  brl: number;
+  /** Fração (0.12 = 12%). */
+  pct: number;
+}
+
+export interface BasketBest {
+  chain: string;
+  chainSlug: string;
+  city: string | null;
+  marketName: string | null;
+  total: number;
+}
+
+export interface BasketResponse {
+  generatedAt: string;
+  /** True quando a resposta veio do cache da API. */
+  cached?: boolean;
+  city: string | null;
+  chains: string[];
+  composition: Array<{
+    id: string;
+    label: string;
+    sizeLabel: string;
+    targetSize: number;
+    targetUnit: PackageUnit;
+  }>;
+  /** Redes com cesta completa (100%), ordenadas do menor para o maior total. */
+  ranking: BasketChainResult[];
+  /** Redes com cobertura parcial ou erro, fora do ranking. */
+  partial: BasketChainResult[];
+  best: BasketBest | null;
+  /** Economia da melhor cesta vs. a 2ª colocada (quando há ao menos 2). */
+  savingsVsNext: BasketSavings | null;
+  /** Economia da melhor cesta vs. a mais cara completa (quando há ao menos 2). */
+  savingsVsWorst: BasketSavings | null;
+  /** True quando nenhuma rede completou os 12 itens. */
+  partialOnly: boolean;
+  message: string | null;
 }
 
 export interface ApiError {

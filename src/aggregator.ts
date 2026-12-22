@@ -4,6 +4,7 @@ import type { ChainResult, Product, Ranking } from "../shared/types";
 import { type Adapter, AdapterError } from "./adapters/base";
 import { InstabuyAdapter } from "./adapters/instabuy";
 import { MateusAdapter } from "./adapters/mateus";
+import { MercadappAdapter } from "./adapters/mercadapp";
 import { VipCommerceAdapter } from "./adapters/vipcommerce";
 import { VtexAdapter } from "./adapters/vtex";
 import {
@@ -45,6 +46,7 @@ export function buildAdapters(
     vtex: VtexAdapter,
     instabuy: InstabuyAdapter,
     mateus: MateusAdapter,
+    mercadapp: MercadappAdapter,
     vipcommerce: VipCommerceAdapter,
   };
 

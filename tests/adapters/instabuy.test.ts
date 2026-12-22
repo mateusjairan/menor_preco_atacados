@@ -9,7 +9,7 @@ import {
 } from "../../src/http";
 import { makeConfig } from "../helpers";
 
-const CHAIN = TIER_B.find((chain) => chain.slug === "saoluiz")!;
+const CHAIN = TIER_B.find((chain) => chain.slug === "rcenter")!;
 const NO_STORE_ID: ChainConfig = { ...CHAIN, storeId: undefined };
 
 class FakeClient implements HttpClientLike {
@@ -60,8 +60,8 @@ function makeClient(): FakeClient {
       return {
         data: [
           {
-            id: "62e14cdf304c2fd7d2f8e005",
-            subdomain: "supermercadosaoluiz",
+            id: "6997527b384557fd9a27d83a",
+            subdomain: "messejana",
           },
         ],
       };
@@ -89,7 +89,7 @@ function makeClient(): FakeClient {
   });
 }
 
-describe("InstabuyAdapter (São Luiz)", () => {
+describe("InstabuyAdapter (R Center)", () => {
   it("usa o storeId configurado e parseia produtos", async () => {
     const client = makeClient();
     const adapter = new InstabuyAdapter(CHAIN, makeConfig(), client);
@@ -103,7 +103,7 @@ describe("InstabuyAdapter (São Luiz)", () => {
       page: 1,
       N: 50,
     });
-    expect(client.headers["X-IB-Store-Id"]).toBe("62e14cdf304c2fd7d2f8e005");
+    expect(client.headers["X-IB-Store-Id"]).toBe("6997527b384557fd9a27d83a");
 
     const leite = products[0]!;
     expect(leite.name).toBe("Leite Integral Itambé 1L");
@@ -113,7 +113,7 @@ describe("InstabuyAdapter (São Luiz)", () => {
     expect(leite.packageUnit).toBe("l");
     expect(leite.unitPrice).toBe(5.49);
     expect(leite.url).toBe(
-      "https://supermercadosaoluiz.instabuy.com.br/p/leite-integral-itambe-1l",
+      "https://messejana.rcentersupermercado.com.br/p/leite-integral-itambe-1l",
     );
     expect(leite.imageUrl).toBe(
       "https://assets.ibecom.com.br/ib.item.image.medium/m-abc.jpg",
@@ -136,8 +136,8 @@ describe("InstabuyAdapter (São Luiz)", () => {
           return {
             data: [
               {
-                id: "62e14cdf304c2fd7d2f8e005",
-                custom_domain: "supermercadosaoluizdf.com.br",
+                id: "6997527b384557fd9a27d83a",
+                custom_domain: "messejana.rcentersupermercado.com.br",
               },
             ],
           };
@@ -150,14 +150,14 @@ describe("InstabuyAdapter (São Luiz)", () => {
     await adapter.fetch("leite", 1);
 
     expect(storeCalls).toBe(2);
-    expect(client.headers["X-IB-Store-Id"]).toBe("62e14cdf304c2fd7d2f8e005");
+    expect(client.headers["X-IB-Store-Id"]).toBe("6997527b384557fd9a27d83a");
   });
 
   it("falha com mensagem clara quando a loja não é encontrada", async () => {
     const client = new FakeClient(() => ({ data: [] }));
     const adapter = new InstabuyAdapter(NO_STORE_ID, makeConfig(), client);
     await expect(adapter.fetch("leite", 1)).rejects.toThrow(
-      "loja São Luiz Supermercado não encontrada",
+      "loja R Center Supermercados não encontrada",
     );
   });
 

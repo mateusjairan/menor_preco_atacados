@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChainInfo, SearchResponse } from "../shared/types";
 import { fetchChains, fetchSearch } from "./client";
+import { BasketPage } from "./components/BasketPage";
 import { ChainPicker } from "./components/ChainPicker";
 import { EmptyState } from "./components/EmptyState";
 import { IntroPage } from "./components/IntroPage";
@@ -39,6 +40,7 @@ export function App({ initialRoute }: AppProps = {}) {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [reverseEnabled, setReverseEnabled] = useState(true);
   const [vipKeyConfigured, setVipKeyConfigured] = useState(true);
+  const [mercappKeyConfigured, setMercappKeyConfigured] = useState(true);
   const [maxPages, setMaxPages] = useState(2);
 
   const requestRef = useRef<AbortController | null>(null);
@@ -75,7 +77,9 @@ export function App({ initialRoute }: AppProps = {}) {
     document.title =
       route === "intro"
         ? "Radar de Preço CE — Compare preços por unidade"
-        : "Comparador — Radar de Preço CE";
+        : route === "basket"
+          ? "Cesta básica — Radar de Preço CE"
+          : "Comparador — Radar de Preço CE";
   }, [route]);
 
   useEffect(() => {
@@ -127,6 +131,7 @@ export function App({ initialRoute }: AppProps = {}) {
         setChains(response.chains);
         setReverseEnabled(response.reverseEnabled);
         setVipKeyConfigured(response.vipCommerceKeyConfigured);
+        setMercappKeyConfigured(response.mercappClientIdConfigured);
         setMaxPages(response.defaultMaxPages);
         setSelected(
           new Set(
@@ -161,11 +166,7 @@ export function App({ initialRoute }: AppProps = {}) {
 
   const navigate = (next: Route) => {
     if (next === route) return;
-    if (next === "intro") {
-      window.history.pushState({}, "", ROUTE_PATH.intro);
-    } else {
-      window.history.pushState({}, "", ROUTE_PATH.compare);
-    }
+    window.history.pushState({}, "", ROUTE_PATH[next]);
     setRoute(next);
   };
 
@@ -318,6 +319,8 @@ export function App({ initialRoute }: AppProps = {}) {
           searching={searching}
           searchError={searchError}
         />
+      ) : route === "basket" ? (
+        <BasketPage chains={chains} />
       ) : (
         <main>
           <section className="card search-card">
@@ -391,6 +394,12 @@ export function App({ initialRoute }: AppProps = {}) {
                     <p className="hint hint--small">
                       Pinheiro, Diniz e Villefort estão indisponíveis neste
                       ambiente.
+                    </p>
+                  )}
+                  {reverseEnabled && !mercappKeyConfigured && (
+                    <p className="hint hint--small">
+                      As redes Mercadapp (São Luiz, Super Lagoa, Carnaúba e
+                      outras) estão indisponíveis neste ambiente.
                     </p>
                   )}
                 </>

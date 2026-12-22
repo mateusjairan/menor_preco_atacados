@@ -16,32 +16,88 @@ describe("escopo Ceará", () => {
     expect(TIER_A.map((chain) => chain.slug)).toEqual(["atacadao", "treichel"]);
     expect(TIER_B.map((chain) => chain.slug)).toEqual([
       "saoluiz",
+      "superlagoa",
+      "carnauba",
+      "araripe",
+      "moranguinho",
+      "minibox",
+      "fortali",
+      "cumbuco",
+      "rcenter",
       "pinheiro",
       "diniz",
       "mateus",
       "villefort",
     ]);
-    expect(TIER_C.map((chain) => chain.slug)).toEqual(["assai"]);
+    expect(TIER_C.map((chain) => chain.slug)).toEqual([
+      "assai",
+      "carrefour",
+      "gpa",
+      "samsclub",
+      "cometa",
+      "frangolandia",
+      "centerbox",
+    ]);
   });
 
-  it("removeu GBarbosa, Cometa, Mercantil, Hiperideal e Nordestão", () => {
+  it("não inclui GBarbosa (fechou no CE) nem redes de outros estados", () => {
     expect(CHAINS_BY_SLUG.has("gbarbosa")).toBe(false);
-    expect(CHAINS_BY_SLUG.has("cometa")).toBe(false);
     expect(CHAINS_BY_SLUG.has("mercantil")).toBe(false);
     expect(CHAINS_BY_SLUG.has("hiperideal")).toBe(false);
     expect(CHAINS_BY_SLUG.has("nordestao")).toBe(false);
   });
 
-  it("substituiu GBarbosa pelo São Luiz via Instabuy", () => {
+  it("corrige o São Luiz para a rede cearense no Mercadapp", () => {
     const saoLuiz = CHAINS_BY_SLUG.get("saoluiz");
     expect(saoLuiz).toBeDefined();
+    expect(saoLuiz?.name).toBe("São Luiz");
     expect(saoLuiz?.implemented).toBe(true);
-    expect(saoLuiz?.platform).toBe("instabuy");
-    expect(saoLuiz?.baseUrl).toBe(
-      "https://supermercadosaoluiz.instabuy.com.br",
+    expect(saoLuiz?.platform).toBe("mercadapp");
+    expect(saoLuiz?.baseUrl).toBe("https://mercadinhossaoluiz.com.br");
+    expect(saoLuiz?.brandId).toBe(221);
+    expect(saoLuiz?.marketId).toBe(386);
+    expect(saoLuiz?.city).toBe("Fortaleza");
+    expect(saoLuiz?.marketName).toBe("Miguel Dias");
+    expect(saoLuiz?.access).toBe("reverse");
+    expect(saoLuiz?.storeId).toBeUndefined();
+  });
+
+  it("configura todas as redes Mercadapp com brand e loja de referência", () => {
+    const expected: Record<string, [number, number, string]> = {
+      saoluiz: [221, 386, "Fortaleza"],
+      superlagoa: [25, 181, "Fortaleza"],
+      carnauba: [27, 65, "Fortaleza"],
+      araripe: [35, 138, "Fortaleza"],
+      moranguinho: [39, 45, "Horizonte"],
+      minibox: [69, 53, "Aracati"],
+      fortali: [8, 71, "Fortaleza"],
+      cumbuco: [245, 391, "Caucaia"],
+    };
+
+    for (const [slug, [brandId, marketId, city]] of Object.entries(expected)) {
+      const chain = CHAINS_BY_SLUG.get(slug);
+      expect(chain, slug).toBeDefined();
+      expect(chain?.platform, slug).toBe("mercadapp");
+      expect(chain?.implemented, slug).toBe(true);
+      expect(chain?.brandId, slug).toBe(brandId);
+      expect(chain?.marketId, slug).toBe(marketId);
+      expect(chain?.city, slug).toBe(city);
+      expect(chain?.baseUrl, slug).toMatch(/^https:\/\//);
+    }
+  });
+
+  it("inclui R Center no Instabuy com a loja de referência Messejana", () => {
+    const rcenter = CHAINS_BY_SLUG.get("rcenter");
+    expect(rcenter).toBeDefined();
+    expect(rcenter?.name).toBe("R Center Supermercados");
+    expect(rcenter?.platform).toBe("instabuy");
+    expect(rcenter?.implemented).toBe(true);
+    expect(rcenter?.storeId).toBe("6997527b384557fd9a27d83a");
+    expect(rcenter?.baseUrl).toBe(
+      "https://messejana.rcentersupermercado.com.br",
     );
-    expect(saoLuiz?.subdomain).toBe("supermercadosaoluiz");
-    expect(saoLuiz?.storeId).toBe("62e14cdf304c2fd7d2f8e005");
+    expect(rcenter?.city).toBe("Fortaleza");
+    expect(rcenter?.marketName).toBe("Messejana");
   });
 
   it("habilita a Diniz no VipCommerce", () => {
@@ -52,24 +108,60 @@ describe("escopo Ceará", () => {
     expect(diniz?.baseUrl).toBe("https://www.dinizsupermercados.com.br");
   });
 
-  it("sem chave, mantém 4 redes disponíveis", () => {
-    const chains = searchableChains(makeConfig({ VIPCOMMERCE_LOJA_KEY: "" }));
+  it("sem chaves, mantém Tier A, R Center e Mateus disponíveis", () => {
+    const chains = searchableChains(
+      makeConfig({ VIPCOMMERCE_LOJA_KEY: "", MERCADAPP_CLIENT_ID: "" }),
+    );
     expect(chains.map((chain) => chain.slug)).toEqual([
       "atacadao",
       "treichel",
-      "saoluiz",
+      "rcenter",
       "mateus",
     ]);
   });
 
-  it("com chave, disponibiliza as 7 redes implementadas", () => {
+  it("com chave Mercadapp e sem VipCommerce, disponibiliza 12 redes", () => {
     const chains = searchableChains(
-      makeConfig({ VIPCOMMERCE_LOJA_KEY: "chave-de-teste" }),
+      makeConfig({
+        VIPCOMMERCE_LOJA_KEY: "",
+        MERCADAPP_CLIENT_ID: "client-de-teste",
+      }),
     );
     expect(chains.map((chain) => chain.slug)).toEqual([
       "atacadao",
       "treichel",
       "saoluiz",
+      "superlagoa",
+      "carnauba",
+      "araripe",
+      "moranguinho",
+      "minibox",
+      "fortali",
+      "cumbuco",
+      "rcenter",
+      "mateus",
+    ]);
+  });
+
+  it("com as duas chaves, disponibiliza as 15 redes implementadas", () => {
+    const chains = searchableChains(
+      makeConfig({
+        VIPCOMMERCE_LOJA_KEY: "chave-de-teste",
+        MERCADAPP_CLIENT_ID: "client-de-teste",
+      }),
+    );
+    expect(chains.map((chain) => chain.slug)).toEqual([
+      "atacadao",
+      "treichel",
+      "saoluiz",
+      "superlagoa",
+      "carnauba",
+      "araripe",
+      "moranguinho",
+      "minibox",
+      "fortali",
+      "cumbuco",
+      "rcenter",
       "pinheiro",
       "diniz",
       "mateus",
@@ -87,12 +179,45 @@ describe("escopo Ceará", () => {
     expect(chains.map((chain) => chain.slug)).toEqual(["atacadao", "treichel"]);
   });
 
-  it("explica por que o Assaí fica fora", () => {
-    const assai = getChainInfos(makeConfig()).find(
-      (chain) => chain.slug === "assai",
+  it("explica por que cada rede Tier C fica fora do pool", () => {
+    const infos = getChainInfos(makeConfig());
+    for (const chain of TIER_C) {
+      const info = infos.find((entry) => entry.slug === chain.slug);
+      expect(info, chain.slug).toBeDefined();
+      expect(info?.available, chain.slug).toBe(false);
+      expect(info?.implemented, chain.slug).toBe(false);
+      expect(info?.access, chain.slug).toBe("unsupported");
+      expect(info?.reason, chain.slug).toBeTruthy();
+      expect(info?.reason?.length, chain.slug).toBeGreaterThan(10);
+    }
+
+    expect(infos.find((chain) => chain.slug === "assai")?.reason).toContain(
+      "catálogo",
     );
-    expect(assai?.available).toBe(false);
-    expect(assai?.reason).toContain("catálogo");
+    expect(infos.find((chain) => chain.slug === "cometa")?.reason).toContain(
+      "Flutter",
+    );
+    expect(infos.find((chain) => chain.slug === "centerbox")?.reason).toContain(
+      "Instabuy",
+    );
+  });
+
+  it("marca redes Mercadapp e VipCommerce como dependentes de chave", () => {
+    const infos = getChainInfos(
+      makeConfig({ MERCADAPP_CLIENT_ID: "", VIPCOMMERCE_LOJA_KEY: "" }),
+    );
+    const saoLuiz = infos.find((chain) => chain.slug === "saoluiz");
+    expect(saoLuiz?.available).toBe(false);
+    expect(saoLuiz?.requiresKey).toBe(true);
+    expect(saoLuiz?.reason).toContain("MERCADAPP_CLIENT_ID");
+
+    const rcenter = infos.find((chain) => chain.slug === "rcenter");
+    expect(rcenter?.available).toBe(true);
+    expect(rcenter?.requiresKey).toBe(false);
+
+    const villefort = infos.find((chain) => chain.slug === "villefort");
+    expect(villefort?.requiresKey).toBe(true);
+    expect(villefort?.reason).toContain("VIPCOMMERCE_LOJA_KEY");
   });
 
   it("usa Fortaleza/CE como praça padrão do Mateus", () => {
@@ -100,6 +225,21 @@ describe("escopo Ceará", () => {
     expect(config.mateusCityCode).toBe("2304400");
     expect(config.mateusLatitude).toBeCloseTo(-3.7319);
     expect(config.mateusLongitude).toBeCloseTo(-38.5267);
+  });
+
+  it("usa origem padrão do Mercadapp e aceita override por ambiente", () => {
+    expect(createConfig({}).mercadappOrigin).toBe(
+      "https://mercadinhossaoluiz.com.br",
+    );
+    expect(
+      createConfig({
+        MERCADAPP_CLIENT_ID: "client-publico",
+        MERCADAPP_ORIGIN: "https://mercadinhossaoluiz.com.br/",
+      }),
+    ).toMatchObject({
+      mercadappClientId: "client-publico",
+      mercadappOrigin: "https://mercadinhossaoluiz.com.br",
+    });
   });
 
   it("usa o User-Agent do Radar de Preço CE", () => {

@@ -2,7 +2,13 @@
 
 import { type Context, Hono } from "hono";
 
-import type { ApiError, ChainsResponse, SearchResponse } from "../shared/types";
+import type {
+  ApiError,
+  BasketResponse,
+  ChainsResponse,
+  SearchResponse,
+} from "../shared/types";
+import { buildBasketResponse, resolveBasketChains } from "./basket";
 import { cacheGet, cachePut } from "./cache";
 import {
   CHAINS_BY_SLUG,
@@ -13,6 +19,7 @@ import {
 } from "./config";
 import { log } from "./logger";
 import {
+  BASKET_RATE_LIMIT_COST,
   clientKey,
   createRateLimiter,
   RATE_LIMIT_PERIOD_SECONDS,
@@ -97,7 +104,12 @@ app.use("/api/*", async (c, next) => {
   }
 
   const limiter = createRateLimiter(c.env.RATE_LIMITER);
-  const delta = c.req.path === "/api/search" ? SEARCH_RATE_LIMIT_COST : 1;
+  const delta =
+    c.req.path === "/api/search"
+      ? SEARCH_RATE_LIMIT_COST
+      : c.req.path === "/api/basket"
+        ? BASKET_RATE_LIMIT_COST
+        : 1;
 
   try {
     const outcome = await limiter.limit({
@@ -152,7 +164,7 @@ function matchesEtag(header: string | undefined, etag: string): boolean {
 
 async function searchJson(
   c: Context<{ Bindings: Env }>,
-  payload: SearchResponse,
+  payload: SearchResponse | BasketResponse,
   ttl: number,
   cacheStatus: "HIT" | "MISS",
 ): Promise<Response> {
@@ -195,6 +207,7 @@ app.get("/api/chains", (c) => {
     chains: getChainInfos(config),
     reverseEnabled: config.enableReverseApi,
     vipCommerceKeyConfigured: Boolean(config.vipCommerceLojaKey),
+    mercappClientIdConfigured: Boolean(config.mercadappClientId),
     defaultMaxPages: config.maxPages,
     generatedAt: new Date().toISOString(),
   };
@@ -294,6 +307,76 @@ app.get("/api/search", async (c) => {
   // um 422/429 antigo por todo o TTL de 5 minutos.
   const ttl =
     payload.summary.errors > 0
+      ? Math.min(60, config.cacheTtl)
+      : config.cacheTtl;
+  await cachePut(cacheKey, payload, ttl);
+
+  return searchJson(c, { ...payload, cached: false }, ttl, "MISS");
+});
+
+app.get("/api/basket", async (c) => {
+  const config = createConfig(c.env as Record<string, unknown>);
+  const requested = (c.req.query("chains") ?? "")
+    .split(",")
+    .map((slug) => slug.trim())
+    .filter(Boolean);
+
+  if (requested.length > 0) {
+    const known = requested.filter((slug) => CHAINS_BY_SLUG.has(slug));
+    if (known.length === 0) {
+      return c.json(
+        errorResponse(
+          "no_chains",
+          "Selecione pelo menos uma rede para a cesta.",
+        ),
+        400,
+      );
+    }
+  }
+
+  const city = (c.req.query("city") ?? "").trim() || null;
+  const chainSlugs = requested.length > 0 ? requested : null;
+  const selected = resolveBasketChains(config, chainSlugs, city);
+  if (selected.length === 0) {
+    return c.json(
+      errorResponse(
+        "no_chains",
+        "Nenhuma rede disponível para os filtros informados.",
+      ),
+      400,
+    );
+  }
+
+  const maxPages = clampInt(c.req.query("pages"), 1, 1, 2);
+  const included = selected.map((chain) => chain.slug);
+  const cacheKey = JSON.stringify({
+    v: 1,
+    kind: "basket",
+    chains: [...included].sort(),
+    city: city ? city.toLowerCase() : null,
+    pages: maxPages,
+  });
+
+  const cached = (await cacheGet(cacheKey)) as BasketResponse | null;
+  if (cached !== null) {
+    const ttl =
+      cached.partial.length > 0
+        ? Math.min(60, config.cacheTtl)
+        : config.cacheTtl;
+    return searchJson(c, { ...cached, cached: true }, ttl, "HIT");
+  }
+
+  const payload = await runSingleFlight(cacheKey, () =>
+    buildBasketResponse({
+      config,
+      chainSlugs: included,
+      city,
+      maxPages,
+    }),
+  );
+
+  const ttl =
+    payload.partial.length > 0
       ? Math.min(60, config.cacheTtl)
       : config.cacheTtl;
   await cachePut(cacheKey, payload, ttl);

@@ -106,14 +106,24 @@ describe("buildAdapters", () => {
   it("inclui Tier B somente com flag ligada", () => {
     const config = makeConfig({ ENABLE_REVERSE_API: "true" });
     const adapters = buildAdapters(config, null, true);
-    expect(adapters).toHaveLength(7);
-    expect(adapters.slice(-5).map((adapter) => adapter.slug)).toEqual([
+    expect(adapters).toHaveLength(15);
+    expect(adapters.slice(-13).map((adapter) => adapter.slug)).toEqual([
       "saoluiz",
+      "superlagoa",
+      "carnauba",
+      "araripe",
+      "moranguinho",
+      "minibox",
+      "fortali",
+      "cumbuco",
+      "rcenter",
       "pinheiro",
       "diniz",
       "mateus",
       "villefort",
     ]);
+    expect(adapters.some((adapter) => adapter.slug === "saoluiz")).toBe(true);
+    expect(adapters.some((adapter) => adapter.slug === "rcenter")).toBe(true);
     expect(adapters.some((adapter) => adapter.slug === "nordestao")).toBe(
       false,
     );
@@ -137,9 +147,10 @@ describe("buildAdapters", () => {
     ]);
   });
 
-  it("Assaí continua fora do pool", () => {
-    const adapters = buildAdapters(makeConfig(), ["assai"]);
-    expect(adapters).toEqual([]);
+  it("redes Tier C continuam fora do pool", () => {
+    expect(buildAdapters(makeConfig(), ["assai"])).toEqual([]);
+    expect(buildAdapters(makeConfig(), ["cometa"])).toEqual([]);
+    expect(buildAdapters(makeConfig(), ["centerbox"])).toEqual([]);
   });
 });
 

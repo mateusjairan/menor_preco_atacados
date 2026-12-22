@@ -27,6 +27,34 @@ function handleLink(
   onNavigate(target);
 }
 
+function NavLink({
+  target,
+  label,
+  onNavigate,
+}: {
+  target: Route;
+  label: string;
+  onNavigate: (route: Route) => void;
+}) {
+  return (
+    <a
+      className="masthead__action"
+      href={ROUTE_PATH[target]}
+      onClick={(event) => handleLink(event, target, onNavigate)}
+    >
+      {label}
+    </a>
+  );
+}
+
+const LEADS: Record<Route, string | null> = {
+  intro: null,
+  compare:
+    "Compare o preço por litro, quilo ou unidade entre atacados e regionais do Ceará.",
+  basket:
+    "Veja onde a cesta básica de 12 itens, no tamanho exato, está mais barata nas redes do Ceará.",
+};
+
 export function SiteHeader({ route, meta, onNavigate }: SiteHeaderProps) {
   const brand = (
     <a
@@ -41,40 +69,51 @@ export function SiteHeader({ route, meta, onNavigate }: SiteHeaderProps) {
   return (
     <header className="masthead">
       <div className="masthead__row">
-        {route === "compare" ? (
-          <h1 className="masthead__title">{brand}</h1>
-        ) : (
+        {route === "intro" ? (
           brand
+        ) : (
+          <h1 className="masthead__title">{brand}</h1>
         )}
         <div className="masthead__aside">
           {route === "intro" ? (
-            <a
-              className="masthead__action"
-              href={ROUTE_PATH.compare}
-              onClick={(event) => handleLink(event, "compare", onNavigate)}
-            >
-              Abrir comparador
-            </a>
+            <>
+              <NavLink
+                target="compare"
+                label="Abrir comparador"
+                onNavigate={onNavigate}
+              />
+              <NavLink
+                target="basket"
+                label="Cesta básica"
+                onNavigate={onNavigate}
+              />
+            </>
           ) : (
             <>
               {meta}
-              <a
-                className="masthead__action"
-                href={ROUTE_PATH.intro}
-                onClick={(event) => handleLink(event, "intro", onNavigate)}
-              >
-                Sobre o projeto
-              </a>
+              {route === "compare" ? (
+                <NavLink
+                  target="basket"
+                  label="Cesta básica"
+                  onNavigate={onNavigate}
+                />
+              ) : (
+                <NavLink
+                  target="compare"
+                  label="Comparador"
+                  onNavigate={onNavigate}
+                />
+              )}
+              <NavLink
+                target="intro"
+                label="Sobre o projeto"
+                onNavigate={onNavigate}
+              />
             </>
           )}
         </div>
       </div>
-      {route === "compare" && (
-        <p className="masthead__lead">
-          Compare o preço por litro, quilo ou unidade entre atacados e regionais
-          do Ceará.
-        </p>
-      )}
+      {LEADS[route] && <p className="masthead__lead">{LEADS[route]}</p>}
     </header>
   );
 }

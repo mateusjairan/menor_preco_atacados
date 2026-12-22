@@ -4,7 +4,8 @@ Status de cada fonte. Atualize ao descobrir/validar um endpoint.
 **Nunca** registre token, cookie ou chave neste arquivo.
 
 > Runtime atual: Cloudflare Workers + `fetch` nativo. O escopo é o Ceará;
-> veja `src/config.ts` para a lista de redes.
+> veja `src/config.ts` para a lista de redes. A rota `/api/basket` combina os
+> adapters para comparar a cesta básica (12 itens, tamanho exato).
 
 ## Legenda
 
@@ -41,19 +42,45 @@ Status de cada fonte. Atualize ao descobrir/validar um endpoint.
 
 ## Tier B — reversas
 
-### Instabuy/IBEcom (São Luiz Supermercado)
+### Mercadapp/Merconnect (São Luiz, Super Lagoa, Carnaúba, Araripe, Moranguinho, Super MiniBox, Armazém Fortali e Super Cumbuco)
 
-Detalhes do fluxo em [`saoluiz.md`](saoluiz.md).
+Detalhes do fluxo em [`mercadapp.md`](mercadapp.md) e [`saoluiz.md`](saoluiz.md).
 
-- **Loja:** `https://supermercadosaoluiz.instabuy.com.br`
-- **Store ID (ObjectId):** `62e14cdf304c2fd7d2f8e005`
+- **Base:** `https://merconnect.mercadapp.com.br`
+- **Fluxo:**
+  ```
+  POST /oauth/token                                      -> token anônimo (client_credentials)
+  GET  /mapp/v2/markets?brand_id={id}                    -> lojas da marca
+  GET  /mapp/v3/markets/{marketId}/items/search?page=1&query={termo}
+  ```
+- **Headers:** `Origin`/`Referer` `https://mercadinhossaoluiz.com.br`,
+  `Authorization: Bearer <token>`
+- **Auth:** `client_id` público do bundle via `MERCADAPP_CLIENT_ID` (não
+  versionado) e `MERCADAPP_ORIGIN` opcional; token OAuth só em memória
+- **Redes/lojas:** São Luiz brand 221 (market 386 Miguel Dias), Super Lagoa 25
+  (181 Parangaba), Carnaúba 27 (65 Aldeota), Araripe 35 (138 Bom Jardim),
+  Moranguinho 39 (45 Horizonte), Super MiniBox 69 (53 Aracati), Armazém
+  Fortali 8 (71 Messejana), Super Cumbuco 245 (391 Caucaia)
+- **Status:** ✅ experimental, validado ao vivo nas 8 marcas (token, lojas e
+  busca por `arroz`)
+- **Campos usados:** `description`, `price`, `original_price`, `stock`,
+  `bar_code`, `slug`, `image`, `has_next_page`
+
+### Instabuy/IBEcom (R Center Supermercados)
+
+Detalhes do fluxo em [`instabuy.md`](instabuy.md).
+
+- **Loja de referência:** `https://messejana.rcentersupermercado.com.br`
+- **Store IDs (ObjectIds):** Messejana `6997527b384557fd9a27d83a`, Santa Rosa
+  `6997422974a8c60e13fe2f7a`, Eusébio `6ad762cea321412f6528fe56`
 - **API:** `https://api.ibecom.com.br/api_ecommerce/v5`
 - **Fluxo:**
   ```
   GET /search?search={termo}&page=1&N=50    -> itens (header X-IB-Store-Id)
   ```
 - **Auth:** nenhuma; apenas o header `X-IB-Store-Id` com o ObjectId da loja
-- **Status:** ✅ experimental, validado ao vivo com `leite condensado` (18 itens)
+- **Status:** ✅ experimental; storeIds validados, com bloqueio 403/429 possível
+  conforme o egress
 - **Campos usados:** `name`, `slug`, `brand`, `price_config`, `min_price_valid`,
   `stock.has_available_stock`, `image`
 
@@ -98,14 +125,22 @@ Detalhes de request/response em [`mateus.md`](mateus.md).
 
 ## Tier C — bloqueadas/fora do escopo
 
-| Rede | Motivo | Status |
-|---|---|---|
-| Assaí | Sem catálogo público de produtos; `/busca` é busca de conteúdo e compra online via app/Rappi/Uber. Ver [`assai.md`](assai.md) | ⛔ |
-| Extra | Stack Next.js/Casas Bahia, fora do escopo | ⛔ |
-| Carrefour | API de catálogo 403/503 | ⛔ |
-| GPA (Pão de Açúcar/Bompreço) | API privada Next.js, preço por CEP; Bompreço indisponível | ⛔ |
-| Novo Atacarejo | app-first | ⛔ |
-| Recibom | app-first | ⛔ |
+| Rede | Slug | Motivo | Status |
+|---|---|---|---|
+| Assaí | `assai` | Sem catálogo público de produtos; `/busca` é busca de conteúdo e compra online via app/Rappi/Uber. Ver [`assai.md`](assai.md) | ⛔ |
+| Carrefour | `carrefour` | API de catálogo responde 403/503; sem fonte pública estável | ⛔ |
+| GPA / Pão de Açúcar | `gpa` | API privada Next.js, preço por CEP e catálogo por loja | ⛔ |
+| Sam's Club | `samsclub` | Catálogo online exige login de sócio/CEP e API privada | ⛔ |
+| Cometa | `cometa` | Delivery em Flutter/Firebase com backend custom sem API pública | ⛔ |
+| Frangolândia | `frangolandia` | Só divulga encartes/ofertas, sem catálogo de preços consultável | ⛔ |
+| Centerbox | `centerbox` | App Instabuy sem storeId público resolvido e egress local bloqueia `instabuy.app.br` | ⛔ |
+
+Essas redes aparecem em `/api/chains` e no seletor da UI como fora do pool
+(`implemented: false`, `access: "unsupported"`), com o motivo documentado.
+
+**Fora do escopo:** Extra (Casas Bahia, Next.js) e demais redes sem operação
+no Ceará (Mercantil Atacado, Hiperideal, Nordestão). **GBarbosa** fechou as
+lojas do CE em outubro/2026 e não é incluído no projeto.
 
 ### Nota sobre o runtime da Cloudflare
 
@@ -115,8 +150,9 @@ Não há impersonation TLS. O egress é compartilhado pela Cloudflare, então um
 rede pode bloquear a chamada; o erro fica isolado naquela fonte e as demais
 continuam respondendo.
 
-A chave `VIPCOMMERCE_LOJA_KEY` é pública no bundle da plataforma, mas não é
-versionada: use `.dev.vars` localmente e `wrangler secret put` em produção.
+As chaves `VIPCOMMERCE_LOJA_KEY` e `MERCADAPP_CLIENT_ID` são públicas no bundle
+das respectivas plataformas, mas não são versionadas: use `.dev.vars`
+localmente e `wrangler secret put` em produção.
 
 ---
 
