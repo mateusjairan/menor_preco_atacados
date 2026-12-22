@@ -84,9 +84,10 @@ Fluxo do cron:
 
 **Orçamento de subrequests:** o Workers **Free limita 50
 subrequests/invocação** e **10 ms de CPU/invocação**; o Workers **Paid permite
-10.000 subrequests/invocação** e mais CPU. O padrão de 42 no tick reserva 16
-chamadas para D1 e deixa no máximo 26 para HTTP, incluindo retries/auth/login/
-resolução de loja; há margem de 8 sob 50, mas **não** há garantia de capturar
+10.000 subrequests/invocação** e mais CPU. O padrão de 42 no tick reserva 10
+chamadas para D1 e deixa o HTTP com ~25 no início da rede (até 32 nominais,
+descontado o D1 já consumido no tick), incluindo retries/auth/login/resolução de
+loja; há margem de 8 sob 50, mas **não** há garantia de capturar
 todos os termos/retries no Free. O `CAPTURE_MAX_PRODUCTS_PER_TERM=6` limita a
 CPU e a escrita por termo. `CAPTURE_BATCH_SIZE=2` divide o orçamento por rede e
 é recomendado apenas no Paid. Para captura completa das 13 redes com retries,

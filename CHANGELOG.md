@@ -19,7 +19,7 @@
   no D1 local (`.wrangler/state`), com produtos, termos, histórico e snapshot
   JSON, sem chamadas externas e sem tocar em bancos remotos.
 - Correções de QA do pipeline/snapshot: orçamento **real** de 42 subrequests
-  por tick (HTTP com retries/auth/token/login/loja + D1, reserva 16 para D1;
+  por tick (HTTP com retries/auth/token/login/loja + D1, reserva 10 para D1;
   margem de 8 sob os 50 do Worker Free; Paid documentado em 10.000, não 1000),
   limite de 6 produtos por termo, recuperação de redes `running` stale
   (`CAPTURE_STALE_MINUTES=30`), erro isolado por termo/item com retry apenas do

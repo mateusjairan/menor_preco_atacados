@@ -20,7 +20,7 @@
 | Dependências de runtime | 4 (`hono`, `fuzzball`, `react`, `react-dom`) |
 | Banco | Cloudflare D1 `radar-preco-ce-db` (snapshots, produtos, histórico, execuções) |
 | Automação | Cron `*/10 6-8 * * *` (03:00–05:50 em Fortaleza) |
-| Testes | 327 testes em 23 arquivos |
+| Testes | 328 testes em 23 arquivos |
 | Cobertura global | ~81% statements / ~70% branches / ~84,8% lines (thresholds: 75/65/70/80) |
 | Banco de dados / migrações | D1, migração `0001_snapshot_pipeline.sql` |
 | Infraestrutura | Cloudflare Workers + Static Assets + D1 + Cache API + Rate Limit |
@@ -174,7 +174,8 @@ Observações:
 - Subrequests contam contra o limite por invocação (**50 Free / 10.000 Paid**)
   e somam latência. O orçamento padrão do tick é **42**, contabilizando HTTP
   (retries internos, auth/token/login e resolução de loja) **e** chamadas D1:
-  reserva 16 para D1 e no máximo 26 para HTTP, com margem de 8 sob 50. Isso não
+  reserva 10 para D1 e deixa o HTTP com ~25 no início da rede (até 32 nominais,
+  descontado o D1 já consumido), com margem de 8 sob 50. Isso não
   garante captura completa no Free em redes com falhas; para captura completa
   com retries/lote 2, recomenda-se Paid e subir `CAPTURE_MAX_SUBREQUESTS`.
 - O D1 guarda apenas o catálogo/preços (até 6 produtos por termo/rede/dia e

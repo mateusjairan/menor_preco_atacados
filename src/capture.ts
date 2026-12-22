@@ -41,8 +41,12 @@ import {
 import { sleep } from "./utils";
 
 const FORTALEZA_TZ = "America/Fortaleza";
-/** Reserva do orçamento total para chamadas D1 (execução, lote, gravação, status). */
-export const D1_SUBREQUEST_RESERVE = 16;
+/**
+ * Reserva do orçamento total para chamadas D1 (execução, lote, gravação,
+ * status). O consumo real fica em ~9 no tick; 10 cobre com folga e libera
+ * mais HTTP para o Atacadão concluir buscas + retry dentro dos 42.
+ */
+export const D1_SUBREQUEST_RESERVE = 10;
 const MONITORED_BY_KEY = new Map(
   MONITORED_TERMS.map((term) => [termKey(term), term] as const),
 );

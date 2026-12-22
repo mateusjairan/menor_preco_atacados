@@ -241,8 +241,9 @@ A cada tick:
 **Orçamento real de subrequests:** o Workers **Free limita 50
 subrequests/invocação** e **10 ms de CPU/invocação**; o Workers **Paid** permite
 **10.000 subrequests/invocação** e mais CPU. O tick padrão usa orçamento total de
-**42**: a reserva de D1 é de 16 chamadas (execução/lote/gravação/status leem e
-gravam no máximo ~14–15) e o HTTP recebe no máximo 26. Cada tentativa HTTP
+**42**: a reserva de D1 é de 10 chamadas (o tick real usa ~9 em
+execução/lote/gravação/status) e o HTTP fica com ~25 no início da rede (até 32
+nominais, descontado o D1 já consumido no tick). Cada tentativa HTTP
 conta, inclusive retries internos do `HttpClient` e chamadas de
 auth/token/login/resolução de loja; não é possível prometer “folga” para
 capturar todas as 13 redes/retries no Free. Quando o orçamento acaba, os termos

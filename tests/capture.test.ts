@@ -7,6 +7,7 @@ import { AdapterError, BaseAdapter } from "../src/adapters/base";
 import { buildBasketChainResultFromChoices } from "../src/basket";
 import {
   captureChainSnapshot,
+  D1_SUBREQUEST_RESERVE,
   fortalezaDate,
   runCaptureTick,
   runScheduledCapture,
@@ -194,6 +195,10 @@ function chainConfig(slug: string): ChainConfig {
 }
 
 describe("captura agendada", () => {
+  it("reserva 10 chamadas D1 no orçamento total de 42", () => {
+    expect(D1_SUBREQUEST_RESERVE).toBe(10);
+  });
+
   it("calcula a data local de Fortaleza (UTC-3)", () => {
     expect(fortalezaDate(new Date("2026-12-22T02:00:00.000Z"))).toBe(
       "2026-12-21",
