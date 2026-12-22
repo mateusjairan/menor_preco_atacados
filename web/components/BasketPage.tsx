@@ -6,7 +6,7 @@ import type {
   BasketResponse,
   ChainInfo,
 } from "../../shared/types";
-import { fetchBasket } from "../client";
+import { BASKET_BATCH_SIZE, fetchBasket, fetchBasketBatched } from "../client";
 import {
   formatBRL,
   formatPct,
@@ -22,6 +22,36 @@ const STATIC_COMPOSITION = BASKET_ITEMS.map((item) => ({
   label: item.label,
   sizeLabel: formatSize(item.targetSize, item.targetUnit),
 }));
+
+const EMPTY_BASKET_RULE =
+  "Cada item representa a quantidade-alvo pelo preço por unidade-base (kg, L ou un). Quando não há a embalagem exata, a cesta aceita a embalagem equivalente proporcional e informa a quantidade/embalagem escolhida em cada item.";
+
+function normalizeCity(value: string): string {
+  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
+
+function emptyBasketResponse(city: string): BasketResponse {
+  return {
+    generatedAt: new Date().toISOString(),
+    quantityRule: EMPTY_BASKET_RULE,
+    city: city || null,
+    chains: [],
+    composition: BASKET_ITEMS.map((item) => ({
+      id: item.id,
+      label: item.label,
+      sizeLabel: formatSize(item.targetSize, item.targetUnit),
+      targetSize: item.targetSize,
+      targetUnit: item.targetUnit,
+    })),
+    ranking: [],
+    partial: [],
+    best: null,
+    savingsVsNext: null,
+    savingsVsWorst: null,
+    partialOnly: false,
+    message: null,
+  };
+}
 
 interface BasketCompositionProps {
   composition: Array<{ id: string; label: string; sizeLabel: string }>;
@@ -300,13 +330,17 @@ type LoadState = "loading" | "ready" | "error";
 
 interface BasketPageProps {
   chains?: ChainInfo[];
+  chainsState?: LoadState;
+  chainsError?: string | null;
   reverseEnabled?: boolean;
   vipKeyConfigured?: boolean;
   mercappKeyConfigured?: boolean;
 }
 
 export function BasketPage({
-  chains = [],
+  chains,
+  chainsState = "ready",
+  chainsError = null,
   reverseEnabled = true,
   vipKeyConfigured = true,
   mercappKeyConfigured = true,
@@ -315,16 +349,55 @@ export function BasketPage({
   const [state, setState] = useState<LoadState>("loading");
   const [data, setData] = useState<BasketResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const chainList = useMemo(() => chains ?? [], [chains]);
 
   const cities = useMemo(() => {
     const seen = new Set(DEFAULT_CITIES);
-    for (const chain of chains) {
+    for (const chain of chainList) {
       if (chain.city) seen.add(chain.city);
     }
     return [...seen];
-  }, [chains]);
+  }, [chainList]);
+
+  const availableChains = useMemo(
+    () => chainList.filter((chain) => chain.implemented && chain.available),
+    [chainList],
+  );
+
+  const selectedChains = useMemo(() => {
+    if (!city) return availableChains;
+    const target = normalizeCity(city);
+    return availableChains.filter(
+      (chain) => !chain.city || normalizeCity(chain.city) === target,
+    );
+  }, [availableChains, city]);
+
+  const selectedChainSlugs = useMemo(
+    () => selectedChains.map((chain) => chain.slug),
+    [selectedChains],
+  );
+  const batchCount = Math.ceil(selectedChainSlugs.length / BASKET_BATCH_SIZE);
 
   useEffect(() => {
+    if (chainsState === "loading") {
+      setState("loading");
+      setData(null);
+      setError(null);
+      return;
+    }
+    if (chainsState === "error") {
+      setState("error");
+      setData(null);
+      setError(chainsError ?? "Não foi possível carregar as redes.");
+      return;
+    }
+    if (selectedChainSlugs.length === 0 && chains !== undefined) {
+      setState("ready");
+      setError(null);
+      setData(emptyBasketResponse(city));
+      return;
+    }
+
     const controller = new AbortController();
     let timedOut = false;
     const timeout = window.setTimeout(() => {
@@ -336,7 +409,18 @@ export function BasketPage({
     setData(null);
     setError(null);
 
-    fetchBasket(city ? { city } : {}, controller.signal)
+    const request =
+      chains === undefined
+        ? fetchBasket(city ? { city } : {}, controller.signal)
+        : fetchBasketBatched(
+            {
+              chains: selectedChainSlugs,
+              ...(city ? { city } : {}),
+            },
+            controller.signal,
+          );
+
+    request
       .then((response) => {
         if (controller.signal.aborted) return;
         setData(response);
@@ -359,7 +443,7 @@ export function BasketPage({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [city]);
+  }, [chains, chainsState, chainsError, city, selectedChainSlugs]);
 
   return (
     <main className="basket">
@@ -373,6 +457,11 @@ export function BasketPage({
               unidade-base (kg, L ou un), aceitando embalagens equivalentes como
               5 × 1 kg para arroz 5 kg; a embalagem escolhida fica visível em
               cada item. Só ranqueamos cestas com todos os itens.
+            </p>
+            <p className="hint hint--small">
+              A consulta é dividida em lotes de até {BASKET_BATCH_SIZE} redes
+              por vez para caber no limite de subrequests do Worker Free;
+              chamadas diretas com mais redes exigem Workers Paid.
             </p>
           </div>
         </div>
@@ -429,8 +518,11 @@ export function BasketPage({
           <div>
             <strong>Buscando os 12 itens em cada rede…</strong>
             <p className="muted">
-              São 12 buscas por rede; a primeira consulta pode levar alguns
-              segundos.
+              {batchCount > 0
+                ? `Consulta em ${batchCount} ${
+                    batchCount === 1 ? "lote" : "lotes"
+                  } de até ${BASKET_BATCH_SIZE} redes para caber no limite do Worker Free; a primeira consulta pode levar alguns segundos.`
+                : "São 12 buscas por rede; a primeira consulta pode levar alguns segundos."}
             </p>
           </div>
         </section>
@@ -440,6 +532,11 @@ export function BasketPage({
         <div className="alert" role="alert">
           <strong>Não foi possível montar a cesta.</strong>
           <span>{error ?? "Falha inesperada."}</span>
+          <span className="hint hint--small">
+            A página consulta em lotes de até {BASKET_BATCH_SIZE} redes; se o
+            limite de requisições for atingido, aguarde um minuto e tente
+            novamente.
+          </span>
         </div>
       )}
 

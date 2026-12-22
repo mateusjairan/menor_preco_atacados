@@ -147,12 +147,14 @@ describe("API Hono", () => {
       reverseEnabled: boolean;
       vipCommerceKeyConfigured: boolean;
       mercappClientIdConfigured: boolean;
+      mercappKeyConfigured: boolean;
     };
 
     expect(body.chains).toHaveLength(22);
     expect(body.reverseEnabled).toBe(true);
     expect(body.vipCommerceKeyConfigured).toBe(false);
     expect(body.mercappClientIdConfigured).toBe(true);
+    expect(body.mercappKeyConfigured).toBe(true);
     expect(
       body.chains.find((chain) => chain.slug === "assai")?.implemented,
     ).toBe(false);

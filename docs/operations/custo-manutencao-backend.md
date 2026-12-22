@@ -19,9 +19,9 @@
 | Redes em APIs não documentadas/reversas | 13 de 15 (~87%) |
 | Dependências de runtime | 4 (`hono`, `fuzzball`, `react`, `react-dom`) |
 | Vulnerabilidades conhecidas | 0 no `npm audit --omit=dev` |
-| Testes | 283 testes em 20 arquivos |
-| Cobertura do back-end (`src/`) | ~90,7% statements / 81,5% branches / 93,9% lines |
-| Cobertura dos adapters | ~82,9% statements / 65,0% branches / 90,3% lines |
+| Testes | 292 testes em 21 arquivos |
+| Cobertura do back-end (`src/`) | ~90,9% statements / 81,5% branches / 94,0% lines |
+| Cobertura dos adapters | ~83,5% statements / 65,3% branches / 90,7% lines |
 | Banco de dados / migrações | Nenhum |
 | Infraestrutura | Cloudflare Workers + Static Assets + Cache API + rate limit nativo |
 | Feature extra | Cesta básica (`GET /api/basket`, `/cesta`) com 12 itens e regra de embalagem equivalente |
@@ -231,20 +231,28 @@ Configuração atual:
   Mercadapp (single-flight) + domínio/login das 3 VipCommerce + resolução de
   loja Mateus + até 2 termos alternativos por item que não casou.
 - **Limite da plataforma:** Workers Free = **50 subrequests/invocação**;
-  Workers Paid = **1000**. Logo, a cesta completa **não cabe no Free**; é
-  necessário plano pago ou restringir `chains` (ex.: 2–3 redes) / desligar
-  fontes Tier B.
-- **Mitigações no código:** `pages` da cesta é fixo em 1; fallback limitado a
-  2 termos extras por item e só quando o termo principal não casa; deadline
-  próprio `BASKET_TIMEOUT=25s` por rede (maior que o global de 20s) para não
-  cortar redes boas; cache de 5 min (60s quando há rede parcial/erro);
+  Workers Paid = **1000**. Uma invocação única com todas as redes **não cabe
+  no Free**; chamadas diretas a `/api/basket` com muitas redes exigem plano
+  pago ou `chains` reduzido (até 3 redes por chamada).
+- **Mitigação na UI:** a página `/cesta` busca as redes disponíveis em
+  **lotes de até 3 por invocação** (`web/client.ts`, `fetchBasketBatched`) e
+  mescla no cliente ranking, parciais, melhor cesta e economia
+  (`mergeBasketResponses`). Cada lote tem ~36–40 subrequests (cabe no Free);
+  9 redes = 3 lotes = 30 unidades de rate limit; 15 redes = 5 lotes = 50
+  unidades, dentro dos 60/min por cliente. A página funciona no Workers Free;
+  `GET /api/basket` continua compatível para chamadas diretas reduzidas.
+- **Mitigações no código/API:** `pages` da cesta é fixo em 1; fallback
+  limitado a 2 termos extras por item e só quando o termo principal não casa;
+  deadline próprio `BASKET_TIMEOUT=25s` por rede (maior que o global de 20s)
+  para não cortar redes boas; cache de 5 min (60s quando há rede parcial/erro);
   single-flight de respostas concorrentes; single-flight do token OAuth
   Mercadapp entre as 8 marcas; rate limit de entrada de 10 unidades por
   request e recomendação de WAF de 10 req/min em `/api/basket`.
 - **Leitura de custo:** mesmo com cache, um cache miss de cesta consome
   centenas de subrequests e ~6–15s de latência (throttle de 2 req/s por rede).
   Em produção, monitore erros de "Too many subrequests" e mantenha o cache
-  aquecido; se o uso for esporádico, restrinja as redes no front/API.
+  aquecido; a UI faz até 5 requisições paralelas por carga completa (15 redes),
+  então monitore também 429 do rate limit/binding e WAF.
 
 ---
 
@@ -300,7 +308,7 @@ aquisição.
 | VipCommerce (3 redes) | Alto | Token, chave, sessão, 3 catálogos | Flag por plataforma; avaliar custo/benefício |
 | Mateus | Alto | Endpoint interno e resolução de loja | Definir `MATEUS_MARKET_ID`; monitorar |
 | Instabuy (R Center) | Médio-alto | 403/429/challenge Cloudflare e payload aninhado | Monitorar; manter fonte desligável |
-| Cesta `/api/basket` | Alto (operacional) | 180–250 subrequests; limite Free 50 | Exigir Workers Paid ou restringir `chains`; WAF 10 req/min |
+| Cesta `/api/basket` | Médio-alto (operacional) | 180–250 subrequests em chamada única; UI usa lotes de 3 | Manter batching no cliente; exigir Workers Paid para chamadas diretas amplas; WAF 10 req/min |
 | Cobertura de `cache.ts` | Médio | Cache quebrado multiplica chamadas upstream | Testes com `caches` mockado |
 | Cobertura de `http.ts` | Médio | Retry/timeout regressivo | Testes de erro e abort |
 | Cobertura VipCommerce | Médio | Menor cobertura entre adapters | Testes de login e sessão |
@@ -323,7 +331,7 @@ aquisição.
 1. **Trocar `CONTACT_EMAIL`** no `wrangler.jsonc` por um endereço real.
 2. **Configurar secrets** `MERCADAPP_CLIENT_ID` e `VIPCOMMERCE_LOJA_KEY` em produção e monitorar rotação.
 3. **Definir `MATEUS_MARKET_ID`** em produção para eliminar a resolução de loja em runtime.
-4. **Confirmar Workers Paid** antes de expor `/api/basket` ou publicar orientação de uso com `chains` reduzido.
+4. **Validar `/cesta` no Worker Free** (lotes de até 3 redes) e confirmar Workers Paid caso chamadas diretas a `/api/basket` com muitas redes sejam necessárias.
 5. **Criar verificação sintética diária das fontes:** consulta à produção verificando `sources[].status` e cobertura da cesta.
 6. **Configurar alertas** para 5xx, 429, subrequests, e `chain_search`/`basket_chain_search` com `status != ok`.
 
@@ -351,7 +359,7 @@ aquisição.
 
 1. **Orçamento de manutenção:** reservar **10 h/mês** e **1 dia por trimestre** para validação ao vivo das fontes.
 2. **Prioridade:** monitoramento sintético, secrets configurados e flags por fonte antes de qualquer nova feature de catálogo.
-3. **Custo operacional:** manter Workers Paid (US$ 5/mês) pela CPU, limite diário e limite de subrequests da cesta.
+3. **Custo operacional:** manter Workers Paid (US$ 5/mês) pela CPU, limite diário e chamadas diretas amplas à cesta; a página `/cesta` funciona no Free graças aos lotes de até 3 redes.
 4. **Decisão de portfólio:** manter VTEX + as fontes regionais de maior valor; Mercadapp traz 8 redes com um único adapter, mas concentra token/chave/origem; VipCommerce segue a fonte mais cara de manter.
 5. **Se o orçamento for zero:** desligar `ENABLE_REVERSE_API` e operar apenas com Atacadão e Treichel; a cesta fica limitada a essas redes e cabe no limite de subrequests.
 

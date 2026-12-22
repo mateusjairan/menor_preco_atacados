@@ -106,6 +106,7 @@ describe("renderização da SPA", () => {
     expect(html).toContain("Manteiga");
     expect(html).toContain("200 g");
     expect(html).toContain("Buscando os 12 itens em cada rede");
+    expect(html).toContain("lotes de até 3 redes");
     expect(html).toContain('href="/comparar"');
   });
 

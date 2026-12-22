@@ -2,6 +2,13 @@
 
 ## Não lançado
 
+- `/cesta` passa a buscar a cesta em lotes de até 3 redes por invocação
+  (`fetchBasketBatched` / `mergeBasketResponses` em `web/client.ts`), mesclando
+  ranking, parciais, melhor cesta e economia no cliente para funcionar no
+  Worker Free (limite de 50 subrequests); `GET /api/basket` continua compatível
+  para chamadas diretas com `chains` reduzido, e chamadas diretas amplas
+  exigem Workers Paid. Inclui aliases `mercappKeyConfigured` em `/api/chains`,
+  textos de loading/erro sobre o limite e testes de cliente/merge.
 - Hardening da cesta após QA: deadline próprio `BASKET_TIMEOUT=25s` por rede,
   páginas fixas em 1, fallback limitado a 2 termos extras, documentação do
   custo de ~180–250 subrequests por invocação (Free 50 vs Paid 1000), cidade

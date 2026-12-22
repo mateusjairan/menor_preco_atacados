@@ -128,13 +128,17 @@ npx wrangler secret put VIPCOMMERCE_LOJA_KEY
 npx wrangler secret put MERCADAPP_CLIENT_ID
 ```
 
-> **Requisito operacional de `/api/basket`:** a cesta dispara 12 buscas por
-> rede. Com as 15 redes implementadas e as duas chaves configuradas, uma
-> invocação pode gerar **~180–250 subrequests** (12 por rede + token/login +
-> terms alternativos limitados). O plano **Cloudflare Workers Paid** permite
-> até 1000 subrequests por invocação; o **Free** limita a 50 e não suporta a
-> cesta completa. Use Workers Paid em produção ou restrinja as redes via
-> `chains` (ex.: `chains=atacadao,treichel,mateus`) para caber no orçamento.
+> **Requisito operacional de `/api/basket`:** cada rede dispara 12 buscas na
+> cesta. Com as 15 redes implementadas e as duas chaves configuradas, uma
+> invocação única com todas as redes gera **~180–250 subrequests** (12 por
+> rede + token/login + termos alternativos limitados). O plano **Cloudflare
+> Workers Free limita a 50 subrequests por invocação**; o **Paid permite 1000**.
+> Por isso a página `/cesta` consulta em **lotes de até 3 redes por invocação**
+> (~36–40 subrequests por lote, dentro do Free) e mescla as respostas no
+> cliente; 9 redes = 3 lotes (30 unidades de rate limit) e 15 redes = 5 lotes
+> (50 unidades, dentro da cota de 60/min). Chamadas diretas a `/api/basket` com
+> muitas redes (ou sem `chains` e várias redes disponíveis) exigem Workers Paid;
+> no Free, passe `chains` com até 3 redes por chamada.
 
 | Variável | Padrão | Função |
 |---|---|---|
@@ -239,7 +243,13 @@ encontrado traz `price` (custo na quantidade-alvo), `packagePrice`,
 `5 × 1 kg` ou `0,4 × 500 g`), `unitPrice` e `equivalent`. Usa o mesmo
 cache/single-flight/ETag da busca (chave de cache normalizada com
 `normalizeName`), deadline próprio `BASKET_TIMEOUT=25s` por rede e consome 10
-unidades do rate limit de entrada.
+unidades do rate limit de entrada. **A rota continua compatível para chamadas
+diretas com `chains` reduzido**; a SPA (`/cesta`, `web/client.ts`) é quem
+divide as redes disponíveis em lotes de até 3 por chamada e mescla `ranking`,
+`partial`, `best` e `savingsVsNext`/`savingsVsWorst` como se fosse uma resposta
+única — agrupamento necessário para caber no limite de 50 subrequests do
+Worker Free. Cada lote consome 10 unidades do rate limit; até 15 redes = 5
+lotes = 50 unidades, abaixo de 60/min por cliente.
 
 ## Como funciona
 
@@ -290,7 +300,9 @@ flowchart LR
    não casa, termos alternativos do item são consultados. A embalagem escolhida
    fica explícita em `packagesLabel`/`quantity`/`equivalent`. Só entra no
    ranking quem tem 12/12 itens; item ausente nunca vale zero e a rede vai para
-   `partial`.
+   `partial`. Na UI, `/cesta` busca em lotes de até 3 redes por invocação e
+   mescla ranking, parciais e economia no cliente (o endpoint direto continua
+   aceitando `chains`; lotes são para caber no Worker Free).
 
 ## Estrutura
 
@@ -352,12 +364,16 @@ legacy-python/               versão Python/Streamlit preservada
   para não cortar redes que precisem de fallback.
 - **Orçamento de subrequests da cesta:** cada rede consome ~12 subrequests
   (+ token/login e fallbacks limitados). Com as 15 redes implementadas e as
-  duas chaves configuradas, espere **~180–250 subrequests por invocação**. O
-  limite do Workers **Free é 50 subrequests/invocação**; o **Paid é 1000**.
-  Expor `/api/basket` com todas as redes exige Workers Paid; no Free, use
-  `chains` com poucas redes (ex.: `atacadao,treichel,mateus`) ou desligue
-  fontes. O cache de 5 min e o rate limit de entrada (10 unidades) ajudam a
-  conter chamadas repetidas.
+  duas chaves configuradas, uma invocação única com todas as redes pode gerar
+  **~180–250 subrequests**; o limite do Workers **Free é 50
+  subrequests/invocação** e o **Paid é 1000**. A página `/cesta` resolve isso
+  carregando em paralelo **lotes de até 3 redes por invocação** (~36–40
+  subrequests/lote) e mesclando as respostas no navegador; 3 lotes = 30
+  unidades e 5 lotes = 50 unidades do rate limit de 60/min por cliente.
+  Chamadas diretas a `/api/basket` com muitas redes continuam exigindo Workers
+  Paid; no Free, use `chains` com até 3 redes por chamada. O cache de 5 min e
+  o rate limit de entrada (10 unidades por request) ajudam a conter chamadas
+  repetidas.
 - `MAX_PAGES=1` acelera a coleta, mas reduz a profundidade por rede (a cesta
   já usa sempre 1 página por termo).
 

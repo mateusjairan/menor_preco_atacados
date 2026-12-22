@@ -131,7 +131,9 @@ export function App({ initialRoute }: AppProps = {}) {
         setChains(response.chains);
         setReverseEnabled(response.reverseEnabled);
         setVipKeyConfigured(response.vipCommerceKeyConfigured);
-        setMercappKeyConfigured(response.mercappClientIdConfigured);
+        setMercappKeyConfigured(
+          response.mercappClientIdConfigured ?? response.mercappKeyConfigured,
+        );
         setMaxPages(response.defaultMaxPages);
         setSelected(
           new Set(
@@ -322,6 +324,8 @@ export function App({ initialRoute }: AppProps = {}) {
       ) : route === "basket" ? (
         <BasketPage
           chains={chains}
+          chainsState={chainsState}
+          chainsError={chainsError}
           reverseEnabled={reverseEnabled}
           vipKeyConfigured={vipKeyConfigured}
           mercappKeyConfigured={mercappKeyConfigured}

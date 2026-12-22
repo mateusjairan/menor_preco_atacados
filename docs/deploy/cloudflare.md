@@ -78,10 +78,18 @@ Durable Object por rede.
   não casou. Com as **15 redes implementadas** e as duas chaves configuradas,
   uma invocação pode gerar **~180–250 subrequests**.
 - Limites da Cloudflare por invocação: **Workers Free = 50 subrequests**;
-  **Workers Paid = 1000 subrequests**. Portanto, para expor `/api/basket` com
-  todas as redes é necessário o **plano Workers Paid** (US$ 5/mês) ou
-  restringir as redes consultadas via `chains` (ex.:
-  `/api/basket?chains=atacadao,treichel,mateus`) / desligar fontes Tier B.
+  **Workers Paid = 1000 subrequests**. Uma chamada direta a `/api/basket` com
+  todas as redes (ou sem `chains` com muitas redes disponíveis) não cabe no
+  Free: use **Workers Paid** (US$ 5/mês) para chamadas diretas amplas, ou
+  passe `chains` com até 3 redes por chamada (cada lote de 3 redes gera
+  ~36–40 subrequests, sob o limite Free de 50).
+- **A página `/cesta` já faz esse agrupamento automaticamente**
+  (`web/client.ts`): busca as redes disponíveis (filtradas por cidade) em
+  lotes de até 3 por invocação, em paralelo, e mescla no cliente `ranking`,
+  `partial`, `best` e `savingsVsNext`/`savingsVsWorst` como uma resposta única.
+  9 redes = 3 lotes = 30 unidades do rate limit; 15 redes = 5 lotes = 50
+  unidades, dentro da cota de 60/min por cliente (cada request de
+  `/api/basket` custa 10). Cada lote é cacheado separadamente por 5 min.
 - O timeout por rede da cesta é `BASKET_TIMEOUT` (padrão **25s**, acima do
   timeout global de busca de 20s), para não cortar redes boas durante
   fallback. O front aguarda até 90s. As páginas da cesta são fixas em 1.
@@ -89,6 +97,9 @@ Durable Object por rede.
   60s) e single-flight evitam repetir a coleta em acessos concorrentes.
 - OAuth Mercadapp usa single-flight por `client_id`: as 8 marcas em paralelo
   no cold start fazem um único `POST /oauth/token`.
+- A flag `mercappKeyConfigured` (alias de `mercappClientIdConfigured`) é
+  exposta em `/api/chains` para a UI exibir o hint quando
+  `MERCADAPP_CLIENT_ID` não estiver configurado.
 
 ## 5. TLS, HSTS e cache
 
@@ -142,8 +153,11 @@ Verifique:
 - `ETag` e `304` com `If-None-Match`;
 - `429` + `Retry-After` após exceder a cota;
 - `/api/basket` com `200` e `X-Radar-Cache: HIT` na repetição; conferir nos
-  logs se não há erro de limite de subrequests (no Free, testar apenas com
-  `chains` reduzido).
+  logs se não há erro de limite de subrequests. No Free, a página `/cesta`
+  deve carregar normalmente por fazer lotes de até 3 redes; chamadas diretas
+  com `chains` maior exigem Workers Paid. Teste também com
+  `?chains=saoluiz,mateus,treichel&city=Fortaleza` e verifique o merge no
+  navegador (ranking/economia globais).
 
 ## 8. Rollback
 

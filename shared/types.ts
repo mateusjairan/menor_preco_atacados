@@ -135,6 +135,8 @@ export interface ChainsResponse {
   reverseEnabled: boolean;
   vipCommerceKeyConfigured: boolean;
   mercappClientIdConfigured: boolean;
+  /** Alias explícito para hints de UI (mesmo valor de mercappClientIdConfigured). */
+  mercappKeyConfigured: boolean;
   defaultMaxPages: number;
   generatedAt: string;
 }

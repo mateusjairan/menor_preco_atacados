@@ -215,6 +215,7 @@ app.get("/api/chains", (c) => {
     reverseEnabled: config.enableReverseApi,
     vipCommerceKeyConfigured: Boolean(config.vipCommerceLojaKey),
     mercappClientIdConfigured: Boolean(config.mercadappClientId),
+    mercappKeyConfigured: Boolean(config.mercadappClientId),
     defaultMaxPages: config.maxPages,
     generatedAt: new Date().toISOString(),
   };
