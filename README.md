@@ -47,8 +47,8 @@ Ficaram fora do pool por **não operarem no Ceará / não terem catálogo viáve
 - **R Center Supermercados:** removido por usar proteção anti-bot/challenge
   Cloudflare difícil de contornar (fora do escopo de compliance).
 
-Tier C (`implemented: false`, `access: "unsupported"`), exibidas como fora do
-pool com motivo em `/api/chains` e no seletor:
+Tier C (`implemented: false`, `access: "unsupported"`), documentadas com o
+motivo em `/api/chains` (não aparecem no seletor da busca):
 
 - **Assaí:** sem catálogo público de produtos; compra online via app/parceiros.
 - **Carrefour:** API de catálogo responde 403/503.

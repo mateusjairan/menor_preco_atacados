@@ -12,10 +12,6 @@ const GROUPS = [
 ] as const;
 
 export function ChainPicker({ chains, selected, onToggle }: ChainPickerProps) {
-  const outOfScope = chains.filter(
-    (chain) => !chain.implemented && chain.slug !== "",
-  );
-
   return (
     <div className="chain-picker">
       {GROUPS.map((group) => {
@@ -65,19 +61,6 @@ export function ChainPicker({ chains, selected, onToggle }: ChainPickerProps) {
           </fieldset>
         );
       })}
-
-      {outOfScope.length > 0 && (
-        <p className="hint hint--small">
-          Fora da comparação:{" "}
-          {outOfScope
-            .map(
-              (chain) =>
-                `${chain.name} (${chain.reason ?? "fonte indisponível"})`,
-            )
-            .join(" · ")}
-          .
-        </p>
-      )}
     </div>
   );
 }
