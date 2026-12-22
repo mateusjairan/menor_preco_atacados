@@ -227,10 +227,8 @@ describe("escopo Ceará", () => {
     expect(config.mateusLongitude).toBeCloseTo(-38.5267);
   });
 
-  it("usa origem padrão do Mercadapp e aceita override por ambiente", () => {
-    expect(createConfig({}).mercadappOrigin).toBe(
-      "https://mercadinhossaoluiz.com.br",
-    );
+  it("deixa o origin Mercadapp vazio por padrão e aceita override por ambiente", () => {
+    expect(createConfig({}).mercadappOrigin).toBe("");
     expect(
       createConfig({
         MERCADAPP_CLIENT_ID: "client-publico",
@@ -240,6 +238,13 @@ describe("escopo Ceará", () => {
       mercadappClientId: "client-publico",
       mercadappOrigin: "https://mercadinhossaoluiz.com.br",
     });
+  });
+
+  it("usa deadline próprio da cesta maior que o global e limitado por ambiente", () => {
+    expect(createConfig({}).basketTimeout).toBe(25);
+    expect(createConfig({}).globalTimeout).toBe(20);
+    expect(createConfig({ BASKET_TIMEOUT: "999" }).basketTimeout).toBe(60);
+    expect(createConfig({ BASKET_TIMEOUT: "1" }).basketTimeout).toBe(5);
   });
 
   it("usa o User-Agent do Radar de Preço CE", () => {

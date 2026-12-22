@@ -8,7 +8,13 @@ import type {
   ChainsResponse,
   SearchResponse,
 } from "../shared/types";
-import { buildBasketResponse, resolveBasketChains } from "./basket";
+import {
+  BASKET_CITY_MAX_LENGTH,
+  buildBasketResponse,
+  knownBasketCities,
+  normalizeBasketCity,
+  resolveBasketChains,
+} from "./basket";
 import { cacheGet, cachePut } from "./cache";
 import {
   CHAINS_BY_SLUG,
@@ -18,6 +24,7 @@ import {
   searchableChains,
 } from "./config";
 import { log } from "./logger";
+import { normalizeName } from "./matching";
 import {
   BASKET_RATE_LIMIT_COST,
   clientKey,
@@ -322,19 +329,31 @@ app.get("/api/basket", async (c) => {
     .filter(Boolean);
 
   if (requested.length > 0) {
-    const known = requested.filter((slug) => CHAINS_BY_SLUG.has(slug));
-    if (known.length === 0) {
+    const unknown = requested.filter((slug) => {
+      const chain = CHAINS_BY_SLUG.get(slug);
+      return !chain?.implemented || chain.access === "unsupported";
+    });
+    if (unknown.length > 0) {
       return c.json(
         errorResponse(
           "no_chains",
-          "Selecione pelo menos uma rede para a cesta.",
+          `Redes desconhecidas ou fora do escopo: ${unknown.join(", ")}.`,
         ),
         400,
       );
     }
   }
 
-  const city = (c.req.query("city") ?? "").trim() || null;
+  const rawCity = (c.req.query("city") ?? "").trim();
+  const cityValidation = normalizeBasketCity(rawCity);
+  if (!cityValidation.valid) {
+    const message =
+      rawCity.length > BASKET_CITY_MAX_LENGTH
+        ? `A cidade deve ter no máximo ${BASKET_CITY_MAX_LENGTH} caracteres.`
+        : `Cidade não atendida. Opções: ${knownBasketCities().join(", ")}.`;
+    return c.json(errorResponse("invalid_city", message), 400);
+  }
+  const city = cityValidation.city;
   const chainSlugs = requested.length > 0 ? requested : null;
   const selected = resolveBasketChains(config, chainSlugs, city);
   if (selected.length === 0) {
@@ -347,13 +366,14 @@ app.get("/api/basket", async (c) => {
     );
   }
 
-  const maxPages = clampInt(c.req.query("pages"), 1, 1, 2);
+  // A cesta mantém 1 página por termo para conter subrequests (12 por rede).
+  const maxPages = 1;
   const included = selected.map((chain) => chain.slug);
   const cacheKey = JSON.stringify({
-    v: 1,
+    v: 2,
     kind: "basket",
     chains: [...included].sort(),
-    city: city ? city.toLowerCase() : null,
+    city: city ? normalizeName(city) : null,
     pages: maxPages,
   });
 

@@ -67,7 +67,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "bronzeador",
       "capilar",
     ],
-    fallbackTerms: ["oleo soja", "oleo de soja 900ml", "oleo"],
+    fallbackTerms: ["oleo"],
   },
   {
     id: "acucar",
@@ -190,7 +190,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
     targetUnit: "un",
     requiredTokens: [["ovo", "ovos"]],
     excludedTokens: ["codorna", "pato", "clara", "gema", "po"],
-    fallbackTerms: ["ovos 12", "ovos duzia", "ovos brancos", "ovo"],
+    fallbackTerms: ["ovo", "ovos brancos"],
   },
   {
     id: "pao",
@@ -224,7 +224,7 @@ export const BASKET_ITEMS: BasketItemSpec[] = [
       "semente",
       "panetone",
     ],
-    fallbackTerms: ["pao frances", "pao 500g", "pao kg"],
+    fallbackTerms: ["pao frances", "pao 500g"],
   },
   {
     id: "sal",

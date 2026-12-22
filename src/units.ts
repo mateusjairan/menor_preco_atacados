@@ -94,10 +94,15 @@ const C_SLASH_RE = new RegExp(
 );
 const C_NUM_RE = new RegExp(String.raw`${NOT_WORD_BEFORE}c(\d+)\b`, "giu");
 
-// `dúzia`, `duzia`, `dz` e `meia dúzia` (ovos e afins).
+// `dúzia`, `duzia`, `dz`, `meia dúzia` e múltiplos (`2 dúzias`, `3 dz`).
+const DOZEN_MULTIPLIER_RE =
+  /(?<![\p{L}\p{N}_])(\d+(?:[.,]\d+)?)\s*(?:d[uú]zias?|dz)\b/iu;
 const HALF_DOZEN_RE = /\bmeia\s+(?:d[uú]zia|dz)\b/iu;
 const DOZEN_RE = /\b(?:d[uú]zias?|dz)\b/iu;
 const SOLD_BY_KG_RE = /\bkg\b/iu;
+// Ovos com contagem solta no nome (`Ovos 12`), sem un/dz.
+const EGG_STANDALONE_COUNT_RE =
+  /\bovos?\b[^\d]{0,40}\b(\d{1,3})(?!\d)(?!\s*(?:g|kg|ml|l|litros?|graos?|dias?)\b)/iu;
 
 const COUNT_PATTERNS: RegExp[] = [
   PACK_RE,
@@ -362,9 +367,26 @@ export function parsePackage(
   if (countMatch !== null) return [countMatch[0], "un"];
   if (content.length > 0) return [content[0][0], content[0][1]];
 
-  // 8) Ovos vendidos por dúzia e produtos vendidos por kg (preço por kg).
+  // 8) Ovos (dúzia, dz, múltiplos e contagem solta) e produtos vendidos por kg.
+  const dozenMatch = prepared.match(DOZEN_MULTIPLIER_RE);
+  if (dozenMatch) {
+    const amount = toFloat(dozenMatch[1] ?? "");
+    if (amount !== null) {
+      const count = Math.round(amount * 12);
+      if (count > 0 && Math.abs(amount * 12 - count) < 1e-6) {
+        return [count, "un"];
+      }
+    }
+  }
   if (HALF_DOZEN_RE.test(prepared)) return [6, "un"];
   if (DOZEN_RE.test(prepared)) return [12, "un"];
+  const eggStandalone = prepared.match(EGG_STANDALONE_COUNT_RE);
+  if (eggStandalone) {
+    const count = Number(eggStandalone[1]);
+    if (Number.isInteger(count) && count > 0 && count <= 1200) {
+      return [count, "un"];
+    }
+  }
   if (SOLD_BY_KG_RE.test(prepared)) return [1, "kg"];
 
   return [null, null];

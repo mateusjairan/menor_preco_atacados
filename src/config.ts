@@ -41,6 +41,7 @@ export interface Bindings {
   ENABLE_REVERSE_API?: string;
   RATE_LIMIT_ENABLED?: string;
   HTTP_TIMEOUT?: string;
+  BASKET_TIMEOUT?: string;
   MAX_PAGES?: string;
   CACHE_TTL?: string;
   CONTACT_EMAIL?: string;
@@ -59,6 +60,7 @@ export interface AppConfig {
   enableReverseApi: boolean;
   rateLimitEnabled: boolean;
   httpTimeout: number;
+  basketTimeout: number;
   maxPages: number;
   cacheTtl: number;
   contactEmail: string;
@@ -364,6 +366,7 @@ const DEFAULTS = {
   enableReverseApi: true,
   rateLimitEnabled: true,
   httpTimeout: 10,
+  basketTimeout: 25,
   maxPages: 2,
   cacheTtl: 300,
   contactEmail: "contato@seudominio.com.br",
@@ -373,7 +376,8 @@ const DEFAULTS = {
   mateusMarketId: "",
   vipCommerceLojaKey: "",
   mercadappClientId: "",
-  mercadappOrigin: "https://mercadinhossaoluiz.com.br",
+  // Vazio = deriva o origin do baseUrl de cada rede; MERCADAPP_ORIGIN é override.
+  mercadappOrigin: "",
   pageSize: 50,
   rateLimitPerSecond: 2,
   globalTimeout: 20,
@@ -425,6 +429,13 @@ export function createConfig(env: Record<string, unknown> = {}): AppConfig {
       DEFAULTS.rateLimitEnabled,
     ),
     httpTimeout: envNumber(env, "HTTP_TIMEOUT", DEFAULTS.httpTimeout, 1, 60),
+    basketTimeout: envNumber(
+      env,
+      "BASKET_TIMEOUT",
+      DEFAULTS.basketTimeout,
+      5,
+      60,
+    ),
     maxPages: Math.trunc(envNumber(env, "MAX_PAGES", DEFAULTS.maxPages, 1, 5)),
     cacheTtl: Math.trunc(
       envNumber(env, "CACHE_TTL", DEFAULTS.cacheTtl, 0, 3600),

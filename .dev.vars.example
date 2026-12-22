@@ -4,6 +4,8 @@ ENABLE_REVERSE_API=true
 # Em dev/testes sem o binding RATE_LIMITER, usa a janela fixa em memória.
 RATE_LIMIT_ENABLED=true
 HTTP_TIMEOUT=10
+# Deadline por rede da cesta (maior que o global de busca de 20s).
+BASKET_TIMEOUT=25
 MAX_PAGES=2
 CACHE_TTL=300
 CONTACT_EMAIL=contato@seudominio.com.br
@@ -22,4 +24,5 @@ VIPCOMMERCE_LOJA_KEY=
 # Atende São Luiz, Super Lagoa, Carnaúba, Araripe, Moranguinho, Super MiniBox,
 # Armazém Fortali e Super Cumbuco. Veja docs/api/mercadapp.md.
 MERCADAPP_CLIENT_ID=
-MERCADAPP_ORIGIN=https://mercadinhossaoluiz.com.br
+# Opcional: vazio deriva Origin/Referer do baseUrl de cada marca.
+MERCADAPP_ORIGIN=

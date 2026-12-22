@@ -4,8 +4,11 @@ import { BASKET_ITEMS } from "../shared/basket";
 import type { Product } from "../shared/types";
 import { AdapterError, BaseAdapter } from "../src/adapters/base";
 import {
+  BASKET_CITY_MAX_LENGTH,
   buildBasketResponse,
+  knownBasketCities,
   matchesBasketItem,
+  normalizeBasketCity,
   parseEggCount,
   QUANTITY_RULE,
   resolveBasketChains,
@@ -320,14 +323,30 @@ describe("selectBasketProduct", () => {
     expect(acucarChoice?.price).toBe(25);
   });
 
-  it("trata ovos dúzia/dz e embalagens com contagem (COM 20, C10)", () => {
+  it("trata ovos dúzia/dz (inclusive múltiplos), Ovos 12 e contagens (COM 20, C10)", () => {
     expect(parseEggCount("Ovos Dúzia")).toBe(12);
     expect(parseEggCount("Ovos DZ")).toBe(12);
     expect(parseEggCount("Meia dúzia de ovos")).toBe(6);
+    expect(parseEggCount("Ovos 2 Dúzias")).toBe(24);
+    expect(parseEggCount("Ovos 3 dz")).toBe(36);
+    expect(parseEggCount("Ovos 12")).toBe(12);
     expect(parseEggCount("Ovos Avine Branco Extra COM 20")).toBe(20);
     expect(parseEggCount("Ovos Caipira Sertão Emape Extra C10")).toBe(10);
     expect(parseEggCount("Ovos Caipira Extra Tijuca Vermelho C/10UND")).toBe(
       10,
+    );
+
+    const ovosSemUnidade = makeProduct({
+      name: "Ovos 12",
+      packageSize: null,
+      packageUnit: null,
+      price: 9,
+      unitPrice: null,
+    });
+    const ovosItem = BASKET_ITEMS.find((item) => item.id === "ovos")!;
+    expect(matchesBasketItem(ovosItem, ovosSemUnidade)).toBe(true);
+    expect(selectBasketMatch(ovosItem, [ovosSemUnidade])?.packagesLabel).toBe(
+      "1 × 12 un",
     );
 
     const ovos = BASKET_ITEMS.find((item) => item.id === "ovos")!;
@@ -620,6 +639,42 @@ describe("buildBasketResponse", () => {
     expect(adapter.terms).toEqual(["arroz"]);
   });
 
+  it("limita fallback a 2 termos extras por item", async () => {
+    const chain = chainConfig("Rede Limite", "limite");
+    const item = {
+      ...BASKET_ITEMS.find((entry) => entry.id === "arroz")!,
+      searchTerm: "arroz",
+      fallbackTerms: ["termo 1", "termo 2", "termo 3", "termo 4"],
+    };
+    const adapter = new FakeBasketAdapter(chain, {});
+    const response = await buildBasketResponse({
+      config: makeConfig(),
+      adapters: [adapter],
+      items: [item],
+    });
+    expect(adapter.terms).toEqual(["arroz", "termo 1", "termo 2"]);
+    expect(response.partial[0]?.missing[0]?.itemId).toBe("arroz");
+  });
+
+  it("usa deadline próprio da cesta em vez do timeout global de busca", async () => {
+    const chain = chainConfig("Rede Deadline", "deadline");
+    const item = BASKET_ITEMS.find((entry) => entry.id === "arroz")!;
+    const adapter = new FakeBasketAdapter(chain, catalogFor(chain), {
+      delayMs: 40,
+    });
+    const response = await buildBasketResponse({
+      config: {
+        ...makeConfig(),
+        globalTimeout: 0.005,
+        basketTimeout: 0.5,
+      },
+      adapters: [adapter],
+      items: [item],
+    });
+    expect(response.ranking).toHaveLength(1);
+    expect(response.ranking[0]?.error).toBeNull();
+  });
+
   it("escolhe o item mais barato entre equivalentes e ignora nome excluído", async () => {
     const chain = chainConfig("Rede Mista", "mista");
     const catalog = catalogFor(chain, { fragile: ["arroz"] });
@@ -697,7 +752,11 @@ describe("buildBasketResponse", () => {
       },
     );
     const fastAdapter = new FakeBasketAdapter(fastChain, catalogFor(fastChain));
-    const config = { ...makeConfig(), globalTimeout: 0.01 };
+    const config = {
+      ...makeConfig(),
+      globalTimeout: 0.01,
+      basketTimeout: 0.01,
+    };
 
     const response = await buildBasketResponse({
       config,
@@ -766,5 +825,51 @@ describe("resolveBasketChains", () => {
     expect(chains).not.toContain("superlagoa");
     expect(chains).toContain("rcenter");
     expect(chains).toContain("mateus");
+  });
+});
+
+describe("cidades da cesta", () => {
+  it("conhece as cidades das lojas de referência e normaliza a grafia", () => {
+    expect(knownBasketCities()).toEqual([
+      "Aracati",
+      "Caucaia",
+      "Fortaleza",
+      "Horizonte",
+    ]);
+    expect(normalizeBasketCity("fortaleza")).toEqual({
+      valid: true,
+      city: "Fortaleza",
+    });
+    expect(normalizeBasketCity("  FORTALEZA  ")).toEqual({
+      valid: true,
+      city: "Fortaleza",
+    });
+    expect(normalizeBasketCity("")).toEqual({ valid: true, city: null });
+    expect(normalizeBasketCity("Atlantis")).toEqual({
+      valid: false,
+      city: null,
+    });
+    expect(
+      normalizeBasketCity("x".repeat(BASKET_CITY_MAX_LENGTH + 1)).valid,
+    ).toBe(false);
+  });
+
+  it("resolveBasketChains rejeita cidade desconhecida", () => {
+    const config = makeConfig({ VIPCOMMERCE_LOJA_KEY: "chave" });
+    expect(resolveBasketChains(config, null, "Atlantis")).toEqual([]);
+    expect(resolveBasketChains(config, null, "fortaleza")).toEqual(
+      resolveBasketChains(config, null, "Fortaleza"),
+    );
+  });
+
+  it("buildBasketResponse ignora adapters quando a cidade é inválida", async () => {
+    const chain = chainConfig("Rede Cidade", "cidade");
+    const response = await buildBasketResponse({
+      config: makeConfig(),
+      adapters: [new FakeBasketAdapter(chain, catalogFor(chain))],
+      city: "Atlantis",
+    });
+    expect(response.chains).toEqual([]);
+    expect(response.ranking).toEqual([]);
   });
 });

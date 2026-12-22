@@ -382,12 +382,58 @@ describe("API Hono", () => {
     expect(call?.city).toBeNull();
   });
 
-  it("rejeita cesta sem redes válidas e aplica custo maior no rate limit", async () => {
+  it("rejeita cesta sem redes válidas, slugs desconhecidos mistos e cidade inválida", async () => {
     const invalid = await app.request("/api/basket?chains=assai", {}, env);
     expect(invalid.status).toBe(400);
     expect(((await invalid.json()) as { error: string }).error).toBe(
       "no_chains",
     );
+
+    const mixedUnknown = await app.request(
+      "/api/basket?chains=atacadao,desconhecida",
+      {},
+      env,
+    );
+    expect(mixedUnknown.status).toBe(400);
+    const mixedBody = (await mixedUnknown.json()) as {
+      error: string;
+      message: string;
+    };
+    expect(mixedBody.error).toBe("no_chains");
+    expect(mixedBody.message).toContain("desconhecida");
+
+    const mixedDisabled = await app.request(
+      "/api/basket?chains=atacadao,assai",
+      {},
+      env,
+    );
+    expect(mixedDisabled.status).toBe(400);
+    expect(
+      ((await mixedDisabled.json()) as { message: string }).message,
+    ).toContain("assai");
+
+    const unknownCity = await app.request("/api/basket?city=Atlantis", {}, env);
+    expect(unknownCity.status).toBe(400);
+    const unknownCityBody = (await unknownCity.json()) as {
+      error: string;
+      message: string;
+    };
+    expect(unknownCityBody.error).toBe("invalid_city");
+    expect(unknownCityBody.message).toContain("Fortaleza");
+
+    const longCity = await app.request(
+      `/api/basket?city=${"x".repeat(81)}`,
+      {},
+      env,
+    );
+    expect(longCity.status).toBe(400);
+    const longCityBody = (await longCity.json()) as {
+      error: string;
+      message: string;
+    };
+    expect(longCityBody.error).toBe("invalid_city");
+    expect(longCityBody.message).toContain("80");
+    expect(buildBasketResponse).not.toHaveBeenCalled();
 
     const limit = vi.fn(async () => ({ success: false }));
     const rateEnv = {
@@ -397,6 +443,32 @@ describe("API Hono", () => {
     const limited = await app.request("/api/basket", {}, rateEnv);
     expect(limited.status).toBe(429);
     expect(limit).toHaveBeenCalledWith({ key: "local", delta: 10 });
+  });
+
+  it("normaliza city na cache key, força pages=1 e aceita grafia minúscula", async () => {
+    const first = await app.request(
+      "/api/basket?chains=atacadao&city=fortaleza&pages=2",
+      {},
+      env,
+    );
+    expect(first.status).toBe(200);
+    expect(first.headers.get("X-Radar-Cache")).toBe("MISS");
+    expect(buildBasketResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chainSlugs: ["atacadao"],
+        city: "Fortaleza",
+        maxPages: 1,
+      }),
+    );
+
+    const second = await app.request(
+      "/api/basket?chains=atacadao&city=Fortaleza",
+      {},
+      env,
+    );
+    expect(second.status).toBe(200);
+    expect(second.headers.get("X-Radar-Cache")).toBe("HIT");
+    expect(buildBasketResponse).toHaveBeenCalledTimes(1);
   });
 
   it("rota de API inexistente devolve 404 JSON", async () => {

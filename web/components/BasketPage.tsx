@@ -300,9 +300,17 @@ type LoadState = "loading" | "ready" | "error";
 
 interface BasketPageProps {
   chains?: ChainInfo[];
+  reverseEnabled?: boolean;
+  vipKeyConfigured?: boolean;
+  mercappKeyConfigured?: boolean;
 }
 
-export function BasketPage({ chains = [] }: BasketPageProps) {
+export function BasketPage({
+  chains = [],
+  reverseEnabled = true,
+  vipKeyConfigured = true,
+  mercappKeyConfigured = true,
+}: BasketPageProps) {
   const [city, setCity] = useState("");
   const [state, setState] = useState<LoadState>("loading");
   const [data, setData] = useState<BasketResponse | null>(null);
@@ -390,6 +398,27 @@ export function BasketPage({ chains = [] }: BasketPageProps) {
             </p>
           )}
         </div>
+
+        {(!reverseEnabled || !vipKeyConfigured || !mercappKeyConfigured) && (
+          <div className="basket-hints">
+            {!reverseEnabled && (
+              <p className="hint hint--small">
+                As redes regionais estão desativadas neste ambiente.
+              </p>
+            )}
+            {reverseEnabled && !vipKeyConfigured && (
+              <p className="hint hint--small">
+                Pinheiro, Diniz e Villefort estão indisponíveis neste ambiente.
+              </p>
+            )}
+            {reverseEnabled && !mercappKeyConfigured && (
+              <p className="hint hint--small">
+                As redes Mercadapp (São Luiz, Super Lagoa, Carnaúba e outras)
+                estão indisponíveis neste ambiente.
+              </p>
+            )}
+          </div>
+        )}
 
         <BasketComposition composition={STATIC_COMPOSITION} />
       </section>

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearMercadappTokens,
   MercadappAdapter,
+  resolveMercadappOrigin,
 } from "../../src/adapters/mercadapp";
 import { type ChainConfig, TIER_B } from "../../src/config";
 import {
@@ -64,8 +65,8 @@ function item(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makeClient(): FakeClient {
-  return new FakeClient(() => ({
+function makeClientHandler() {
+  return () => ({
     mixes: [
       {
         id: 1,
@@ -100,7 +101,11 @@ function makeClient(): FakeClient {
       },
     ],
     has_next_page: false,
-  }));
+  });
+}
+
+function makeClient(): FakeClient {
+  return new FakeClient(makeClientHandler());
 }
 
 beforeEach(() => {
@@ -203,6 +208,99 @@ describe("MercadappAdapter", () => {
     const adapter = new MercadappAdapter(CHAIN, makeConfig(), client);
     expect(await adapter.fetch("arroz", 3)).toEqual([]);
     expect(client.getCalls).toHaveLength(1);
+  });
+
+  it("deriva Origin/Referer do baseUrl de cada rede Mercadapp", async () => {
+    const superlagoa = TIER_B.find((chain) => chain.slug === "superlagoa")!;
+    const client = makeClient();
+    const adapter = new MercadappAdapter(superlagoa, makeConfig(), client);
+    await adapter.fetch("arroz", 1);
+
+    expect(client.headers.Origin).toBe(
+      "https://comprasonline.superlagoa.com.br",
+    );
+    expect(client.headers.Referer).toBe(
+      "https://comprasonline.superlagoa.com.br/",
+    );
+    expect(client.getCalls[0]?.[0]).toContain("/markets/181/items/search");
+  });
+
+  it("usa MERCADAPP_ORIGIN como override explícito", async () => {
+    const superlagoa = TIER_B.find((chain) => chain.slug === "superlagoa")!;
+    const client = makeClient();
+    const adapter = new MercadappAdapter(
+      superlagoa,
+      makeConfig({ MERCADAPP_ORIGIN: "https://mercadinhossaoluiz.com.br/" }),
+      client,
+    );
+    await adapter.fetch("arroz", 1);
+
+    expect(client.headers.Origin).toBe("https://mercadinhossaoluiz.com.br");
+    expect(client.headers.Referer).toBe("https://mercadinhossaoluiz.com.br/");
+  });
+
+  it("usa o origin fallback quando a rede não tem baseUrl válido", () => {
+    const chain: ChainConfig = { ...CHAIN, baseUrl: null };
+    expect(resolveMercadappOrigin(chain, makeConfig())).toBe(
+      "https://mercadinhossaoluiz.com.br",
+    );
+  });
+
+  it("cold start concorrente das 8 marcas faz um único POST /oauth/token", async () => {
+    const chains = TIER_B.filter((chain) => chain.platform === "mercadapp");
+    expect(chains).toHaveLength(8);
+    const config = makeConfig();
+    const clients = chains.map(
+      () =>
+        new FakeClient(makeClientHandler(), async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          return { access_token: "token-compartilhado", expires_in: 3600 };
+        }),
+    );
+
+    await Promise.all(
+      chains.map((chain, index) =>
+        new MercadappAdapter(chain, config, clients[index]).fetch("arroz", 1),
+      ),
+    );
+
+    const tokenPosts = clients.flatMap((client) =>
+      client.postCalls.filter(([url]) => url.endsWith("/oauth/token")),
+    );
+    expect(tokenPosts).toHaveLength(1);
+    for (const [index, chain] of chains.entries()) {
+      const client = clients[index]!;
+      const origin = new URL(chain.baseUrl!).origin;
+      expect(client.headers.Authorization).toBe("Bearer token-compartilhado");
+      expect(client.headers.Origin).toBe(origin);
+      expect(client.headers.Referer).toBe(`${origin}/`);
+      expect(client.getCalls).toHaveLength(1);
+    }
+  });
+
+  it("limpa o single-flight quando o token falha e permite tentar de novo", async () => {
+    const config = makeConfig();
+    const failingHandler = () => {
+      throw new HttpError("acesso bloqueado", 403);
+    };
+    const failA = new FakeClient(makeClientHandler(), failingHandler);
+    const failB = new FakeClient(makeClientHandler(), failingHandler);
+    const results = await Promise.allSettled([
+      new MercadappAdapter(CHAIN, config, failA).fetch("arroz", 1),
+      new MercadappAdapter(CHAIN, config, failB).fetch("arroz", 1),
+    ]);
+    expect(results.every((result) => result.status === "rejected")).toBe(true);
+    const totalFailedPosts = failA.postCalls.length + failB.postCalls.length;
+    expect(totalFailedPosts).toBe(1);
+
+    const retryClient = makeClient();
+    const products = await new MercadappAdapter(
+      CHAIN,
+      config,
+      retryClient,
+    ).fetch("arroz", 1);
+    expect(products).toHaveLength(2);
+    expect(retryClient.postCalls).toHaveLength(1);
   });
 
   it("reutiliza o token em cache entre chamadas e adapters", async () => {

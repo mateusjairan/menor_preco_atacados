@@ -1325,6 +1325,16 @@ tbody tr:hover {
   margin: 0 0 6px;
 }
 
+.basket-hints {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 12px;
+}
+
+.basket-hints .hint {
+  margin: 0;
+}
+
 .basket-composition {
   padding-top: 14px;
   border-top: 1px solid var(--color-border);

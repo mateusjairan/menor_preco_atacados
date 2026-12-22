@@ -42,6 +42,9 @@ import { safeHttpUrl } from "./utils";
 export const QUANTITY_RULE =
   "Cada item representa a quantidade-alvo pelo preço por unidade-base (kg, L ou un). Quando não há a embalagem exata, a cesta aceita a embalagem equivalente proporcional (ex.: 5 × 1 kg para arroz 5 kg) e informa a quantidade/embalagem escolhida em cada item.";
 
+export const BASKET_CITY_MAX_LENGTH = 80;
+const MAX_FALLBACK_TERMS = 2;
+
 function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
@@ -79,20 +82,43 @@ function tokenIn(tokens: string[], variants: string[]): boolean {
  */
 export function parseEggCount(name: string): number | null {
   const normalized = normalizeName(name);
+  const dozenMultiplier = normalized.match(
+    /\b(\d+(?:[.,]\d+)?)\s*(?:duzias?|dz)\b/,
+  );
+  if (dozenMultiplier) {
+    const amount = Number(dozenMultiplier[1]?.replace(",", "."));
+    const count = Math.round(amount * 12);
+    if (
+      Number.isFinite(amount) &&
+      Math.abs(amount * 12 - count) < 1e-6 &&
+      count > 0 &&
+      count <= 1200
+    ) {
+      return count;
+    }
+  }
   if (/\bmeia\s+(?:duzia|dz)\b/.test(normalized)) return 6;
   if (/\b(?:duzias?|dz)\b/.test(normalized)) return 12;
 
   const patterns = [
-    /\b(?:com|cx|caixa|bandeja|bdj)\s*(?:com\s+)?(\d{1,2})(?!\d)/,
-    /\bc\s+(\d{1,2})(?!\d)/,
-    /\bc(\d{1,2})(?:un|und|uni|unidades?)?(?!\d)/,
-    /(?:^|\s)(\d{1,2})\s*(?:un|und|uni|unid|unidades?)\b/,
+    /\b(?:com|cx|caixa|bandeja|bdj)\s*(?:com\s+)?(\d{1,3})(?!\d)/,
+    /\bc\s+(\d{1,3})(?!\d)/,
+    /\bc(\d{1,3})(?:un|und|uni|unidades?)?(?!\d)/,
+    /(?:^|\s)(\d{1,3})\s*(?:un|und|uni|unid|unidades?)\b/,
   ];
   for (const pattern of patterns) {
     const match = normalized.match(pattern);
     if (!match) continue;
     const count = Number(match[1]);
-    if (Number.isInteger(count) && count > 0 && count <= 120) return count;
+    if (Number.isInteger(count) && count > 0 && count <= 1200) return count;
+  }
+
+  const eggStandalone = normalized.match(
+    /\bovos?\b[^\d]{0,40}\b(\d{1,3})(?!\d)(?!\s*(?:g|kg|ml|l|litros?|graos?|dias?)\b)/,
+  );
+  if (eggStandalone) {
+    const count = Number(eggStandalone[1]);
+    if (Number.isInteger(count) && count > 0 && count <= 1200) return count;
   }
   return null;
 }
@@ -231,10 +257,48 @@ export function selectBasketProduct(
   return selectBasketMatch(item, products)?.product ?? null;
 }
 
+/** Cidades atendidas pelas redes com loja de referência configurada. */
+export function knownBasketCities(): string[] {
+  const seen = new Map<string, string>();
+  for (const chain of CHAINS) {
+    if (!chain.city) continue;
+    const key = normalizeName(chain.city);
+    if (!seen.has(key)) seen.set(key, chain.city);
+  }
+  return [...seen.values()].sort((left, right) =>
+    left.localeCompare(right, "pt-BR"),
+  );
+}
+
+export interface BasketCityValidation {
+  valid: boolean;
+  city: string | null;
+}
+
+/**
+ * Normaliza a cidade para a grafia canônica das redes (ex.: "fortaleza" ->
+ * "Fortaleza") e rejeita valores longos demais ou fora das cidades atendidas.
+ */
+export function normalizeBasketCity(
+  raw: string | null | undefined,
+): BasketCityValidation {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return { valid: true, city: null };
+  if (trimmed.length > BASKET_CITY_MAX_LENGTH) {
+    return { valid: false, city: null };
+  }
+  const normalized = normalizeName(trimmed);
+  const match = knownBasketCities().find(
+    (city) => normalizeName(city) === normalized,
+  );
+  return match ? { valid: true, city: match } : { valid: false, city: null };
+}
+
 /**
  * Redes elegíveis para a cesta. Sem `chains`, usa todas as implementadas e
  * disponíveis na configuração. Com `city`, mantém redes daquela cidade e as
- * redes sem loja fixa (nacionais/estaduais), que atendem qualquer praça.
+ * redes sem loja fixa (nacionais/estaduais), que atendem qualquer praça;
+ * cidade desconhecida ou longa demais não retorna redes.
  */
 export function resolveBasketChains(
   config: AppConfig,
@@ -257,8 +321,10 @@ export function resolveBasketChains(
     candidates = searchableChains(config);
   }
 
-  const normalizedCity = normalizeName(city ?? "");
-  if (normalizedCity) {
+  if (city?.trim()) {
+    const validation = normalizeBasketCity(city);
+    if (!validation.valid || !validation.city) return [];
+    const normalizedCity = normalizeName(validation.city);
     candidates = candidates.filter(
       (chain) => !chain.city || normalizeName(chain.city) === normalizedCity,
     );
@@ -288,7 +354,10 @@ async function runChain(
     try {
       for (const item of items) {
         if (state.timedOut) break;
-        const terms = [item.searchTerm, ...(item.fallbackTerms ?? [])];
+        const fallbacks = (item.fallbackTerms ?? [])
+          .filter((term) => term !== item.searchTerm)
+          .slice(0, MAX_FALLBACK_TERMS);
+        const terms = [item.searchTerm, ...fallbacks];
         let best: BasketItemChoice | null = null;
         for (const term of terms) {
           if (state.timedOut) break;
@@ -434,19 +503,28 @@ export async function buildBasketResponse(
   request: BasketRequest,
 ): Promise<BasketResponse> {
   const items = request.items ?? BASKET_ITEMS;
-  const city = request.city?.trim() ? request.city.trim() : null;
-  const deadlineMs = request.config.globalTimeout * 1000;
+  const rawCity = request.city?.trim() ? request.city.trim() : null;
+  const cityValidation = normalizeBasketCity(rawCity);
+  const city = cityValidation.valid ? cityValidation.city : rawCity;
+  const timeoutSeconds =
+    request.config.basketTimeout > 0
+      ? request.config.basketTimeout
+      : request.config.globalTimeout;
+  const deadlineMs = timeoutSeconds * 1000;
 
   let adapters: Adapter[];
   let selectedChains: ChainConfig[];
   if (request.adapters) {
     const normalizedCity = normalizeName(city ?? "");
-    adapters = request.adapters.filter(
-      (adapter) =>
-        !normalizedCity ||
-        !adapter.chain.city ||
-        normalizeName(adapter.chain.city) === normalizedCity,
-    );
+    const invalidCity = city !== null && !cityValidation.valid;
+    adapters = invalidCity
+      ? []
+      : request.adapters.filter(
+          (adapter) =>
+            !normalizedCity ||
+            !adapter.chain.city ||
+            normalizeName(adapter.chain.city) === normalizedCity,
+        );
     selectedChains = adapters.map((adapter) => adapter.chain);
   } else {
     selectedChains = resolveBasketChains(

@@ -115,9 +115,11 @@ plataforma atualiza o bundle.
 
 `MERCADAPP_CLIENT_ID` é o `client_id` público do bundle do SPA da plataforma
 Mercadapp/Merconnect (veja [`docs/api/mercadapp.md`](docs/api/mercadapp.md)).
-Também **não é versionado** e pode rotacionar; `MERCADAPP_ORIGIN` permite trocar
-a origem padrão (`https://mercadinhossaoluiz.com.br`) usada nos headers
-`Origin`/`Referer`. O token OAuth obtido é anônimo e fica só em memória.
+Também **não é versionado** e pode rotacionar. Por padrão o adapter deriva
+`Origin`/`Referer` do `baseUrl` de cada rede (validado ao vivo nas 8 marcas);
+`MERCADAPP_ORIGIN` é apenas um override opcional. O token OAuth obtido é
+anônimo, fica só em memória e tem single-flight: no cold start as 8 marcas
+compartilham um único `POST /oauth/token`.
 
 Para as fontes funcionarem em produção, cadastre as chaves como secrets:
 
@@ -126,11 +128,20 @@ npx wrangler secret put VIPCOMMERCE_LOJA_KEY
 npx wrangler secret put MERCADAPP_CLIENT_ID
 ```
 
+> **Requisito operacional de `/api/basket`:** a cesta dispara 12 buscas por
+> rede. Com as 15 redes implementadas e as duas chaves configuradas, uma
+> invocação pode gerar **~180–250 subrequests** (12 por rede + token/login +
+> terms alternativos limitados). O plano **Cloudflare Workers Paid** permite
+> até 1000 subrequests por invocação; o **Free** limita a 50 e não suporta a
+> cesta completa. Use Workers Paid em produção ou restrinja as redes via
+> `chains` (ex.: `chains=atacadao,treichel,mateus`) para caber no orçamento.
+
 | Variável | Padrão | Função |
 |---|---|---|
 | `ENABLE_REVERSE_API` | `true` | Liga os adapters Tier B (Mercadapp, Instabuy, Mateus e VipCommerce) |
 | `RATE_LIMIT_ENABLED` | `true` | Liga o rate limit de entrada por cliente |
 | `HTTP_TIMEOUT` | `10` | Timeout por request, em segundos |
+| `BASKET_TIMEOUT` | `25` | Deadline por rede na cesta, em segundos (maior que o global de 20s) |
 | `MAX_PAGES` | `2` | Páginas por rede (50 itens VTEX, 20 no VipCommerce) |
 | `CACHE_TTL` | `300` | TTL do cache de busca, em segundos |
 | `CONTACT_EMAIL` | `contato@seudominio.com.br` | Contato no `User-Agent` |
@@ -140,7 +151,7 @@ npx wrangler secret put MERCADAPP_CLIENT_ID
 | `MATEUS_MARKET_ID` | vazio | Força uma loja específica do Mateus |
 | `VIPCOMMERCE_LOJA_KEY` | vazio | Chave pública de loja do VipCommerce |
 | `MERCADAPP_CLIENT_ID` | vazio | `client_id` público do Mercadapp/Merconnect |
-| `MERCADAPP_ORIGIN` | `https://mercadinhossaoluiz.com.br` | Origem para `Origin`/`Referer` no Mercadapp |
+| `MERCADAPP_ORIGIN` | vazio | Override opcional de `Origin`/`Referer`; padrão derivado do `baseUrl` da rede |
 
 ## Deploy na Cloudflare
 
@@ -150,11 +161,17 @@ npx wrangler secret put MERCADAPP_CLIENT_ID
    npx wrangler login
    ```
 
-2. Cadastre o secret (se for usar VipCommerce):
+2. Cadastre os secrets das fontes que for usar:
 
    ```bash
    npx wrangler secret put VIPCOMMERCE_LOJA_KEY
+   npx wrangler secret put MERCADAPP_CLIENT_ID
    ```
+
+   Para expor `/api/basket` com a cesta completa em produção, use o plano
+   **Workers Paid** (limite de 1000 subrequests/invocação) ou restrinja as
+   redes consultadas via `chains`. Veja
+   [`docs/deploy/cloudflare.md`](docs/deploy/cloudflare.md).
 
 3. Faça o build e publique:
 
@@ -199,7 +216,7 @@ challenge JS ou login.
 | `GET /api/health` | Status do Worker |
 | `GET /api/chains` | Redes, disponibilidade e flags de configuração |
 | `GET /api/search?q=leite&chains=atacadao,saoluiz,mateus&reverse=1&pages=2` | Busca agregada |
-| `GET /api/basket?chains=atacadao,treichel&city=Fortaleza&pages=1` | Cesta básica de 12 itens por rede |
+| `GET /api/basket?chains=atacadao,treichel&city=Fortaleza` | Cesta básica de 12 itens por rede |
 
 `GET /api/search` devolve o payload já normalizado: resultados por rede,
 produtos, ranking, resumo de mercado, insights, linhas da tabela e fontes.
@@ -208,16 +225,20 @@ Quando a cota de entrada é excedida, a API responde `429` com o erro
 aceitam `If-None-Match` (retorno `304` sem corpo quando o payload não mudou).
 
 `GET /api/basket` aceita `chains` (opcional; padrão todas as redes implementadas
-e disponíveis), `city` (filtra redes da cidade mantendo as sem loja fixa) e
-`pages` (1 ou 2, padrão 1 para limitar o custo base de 12 buscas por rede;
-termos alternativos só são consultados para itens que não casaram). Devolve
-`quantityRule`, `composition`, `ranking` (somente redes com 12/12 itens, do
-menor para o maior total), `partial` (cobertura parcial ou erro, com
-`total: null` e itens faltantes), `best`, `savingsVsNext`, `savingsVsWorst`,
-`partialOnly` e `message`. Cada item encontrado traz `price` (custo na
-quantidade-alvo), `packagePrice`, `packageSize`/`packageUnit`, `packageLabel`,
-`quantity`, `packagesLabel` (ex.: `5 × 1 kg` ou `0,4 × 500 g`), `unitPrice` e
-`equivalent`. Usa o mesmo cache/single-flight/ETag da busca e consome 10
+e disponíveis; qualquer slug desconhecido ou fora do escopo retorna `400
+no_chains`) e `city` (opcional, máximo 80 caracteres, normalizada para a grafia
+canônica das cidades atendidas — Fortaleza, Caucaia, Horizonte e Aracati;
+cidade inválida retorna `400 invalid_city`). A cesta mantém **1 página por
+termo** (12 buscas primárias/rede) e no máximo 2 termos alternativos por item
+quando o principal não casa. Devolve `quantityRule`, `composition`, `ranking`
+(somente redes com 12/12 itens, do menor para o maior total), `partial`
+(cobertura parcial ou erro, com `total: null` e itens faltantes), `best`,
+`savingsVsNext`, `savingsVsWorst`, `partialOnly` e `message`. Cada item
+encontrado traz `price` (custo na quantidade-alvo), `packagePrice`,
+`packageSize`/`packageUnit`, `packageLabel`, `quantity`, `packagesLabel` (ex.:
+`5 × 1 kg` ou `0,4 × 500 g`), `unitPrice` e `equivalent`. Usa o mesmo
+cache/single-flight/ETag da busca (chave de cache normalizada com
+`normalizeName`), deadline próprio `BASKET_TIMEOUT=25s` por rede e consome 10
 unidades do rate limit de entrada.
 
 ## Como funciona
@@ -315,18 +336,30 @@ legacy-python/               versão Python/Streamlit preservada
   consomem 1. Acima do limite a resposta é `429` com `Retry-After`.
 - VipCommerce faz domínio + login + busca. A sessão fica em cache por isolate
   por até 10 minutos, então buscas seguintes com outros termos são mais rápidas.
-- Mercadapp faz um único token OAuth por isolate (válido por ~1h) e busca por
-  loja; o token é anônimo e só fica em memória.
+- Mercadapp faz um único token OAuth por isolate/client_id (válido por ~1h,
+  single-flight no cold start entre as 8 marcas) e busca por loja; o token é
+  anônimo e só fica em memória.
 - Grupo Mateus faz lookup de loja + busca; a loja resolvida fica em cache.
 - A mesma busca fica 5 minutos no cache. Respostas com erro ficam no máximo
   60 segundos, para não segurar um 403/422 antigo.
-- A cesta dispara **12 buscas primárias por rede** (uma por item), com 1 página
-  por item por padrão (12 requests/rede) e cache/single-flight próprios no
+- A cesta dispara **12 buscas primárias por rede** (uma por item), sempre com
+  **1 página por termo** (12 requests/rede) e cache/single-flight próprios no
   endpoint. Termos alternativos só entram quando o item não casa no termo
-  principal (ex.: `ovo` para ovos no VTEX do Atacadão). As redes rodam em
-  paralelo, mas os itens de cada rede rodam em sequência no mesmo adapter para
-  respeitar o throttle de 2 req/s. Com `pages=2` o custo base dobra.
-- `MAX_PAGES=1` acelera a coleta, mas reduz a profundidade por rede.
+  principal (máximo 2 extras por item; ex.: `ovo` para ovos no VTEX do
+  Atacadão). As redes rodam em paralelo, mas os itens de cada rede rodam em
+  sequência no mesmo adapter para respeitar o throttle de 2 req/s. O deadline
+  da cesta é **25s por rede** (`BASKET_TIMEOUT`), maior que o global de 20s,
+  para não cortar redes que precisem de fallback.
+- **Orçamento de subrequests da cesta:** cada rede consome ~12 subrequests
+  (+ token/login e fallbacks limitados). Com as 15 redes implementadas e as
+  duas chaves configuradas, espere **~180–250 subrequests por invocação**. O
+  limite do Workers **Free é 50 subrequests/invocação**; o **Paid é 1000**.
+  Expor `/api/basket` com todas as redes exige Workers Paid; no Free, use
+  `chains` com poucas redes (ex.: `atacadao,treichel,mateus`) ou desligue
+  fontes. O cache de 5 min e o rate limit de entrada (10 unidades) ajudam a
+  conter chamadas repetidas.
+- `MAX_PAGES=1` acelera a coleta, mas reduz a profundidade por rede (a cesta
+  já usa sempre 1 página por termo).
 
 ## Testes e qualidade
 

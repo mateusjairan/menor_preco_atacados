@@ -52,7 +52,7 @@ const LEADS: Record<Route, string | null> = {
   compare:
     "Compare o preço por litro, quilo ou unidade entre atacados e regionais do Ceará.",
   basket:
-    "Veja onde a cesta básica de 12 itens, no tamanho exato, está mais barata nas redes do Ceará.",
+    "Veja onde a cesta básica de 12 itens, na quantidade-alvo pelo preço por unidade-base — inclusive com embalagens equivalentes — está mais barata nas redes do Ceará.",
 };
 
 export function SiteHeader({ route, meta, onNavigate }: SiteHeaderProps) {

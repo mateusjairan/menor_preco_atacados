@@ -28,6 +28,7 @@ const BASE_URL = "https://merconnect.mercadapp.com.br";
 const TOKEN_PATH = "/oauth/token";
 const SEARCH_PATH = "/mapp/v3/markets";
 const DEFAULT_TOKEN_TTL_SECONDS = 3600;
+const FALLBACK_ORIGIN = "https://mercadinhossaoluiz.com.br";
 
 interface MercadappToken {
   token: string;
@@ -35,13 +36,36 @@ interface MercadappToken {
 }
 
 const TOKEN_CACHE = new Map<string, MercadappToken>();
+const TOKEN_IN_FLIGHT = new Map<string, Promise<MercadappToken>>();
 
 export function clearMercadappTokens(): void {
   TOKEN_CACHE.clear();
+  TOKEN_IN_FLIGHT.clear();
 }
 
+/** Token é do client_id público; compartilhado entre as marcas/origens. */
 function tokenCacheKey(config: AppConfig): string {
-  return `${config.mercadappOrigin}|${config.mercadappClientId}`;
+  return config.mercadappClientId.trim();
+}
+
+/**
+ * MERCADAPP_ORIGIN (quando configurado) é override; por padrão usa a origem
+ * da vitrine de cada rede (chain.baseUrl), como o front-end de cada marca.
+ */
+export function resolveMercadappOrigin(
+  chain: ChainConfig,
+  config: AppConfig,
+): string {
+  const override = config.mercadappOrigin.trim();
+  if (override) return override.replace(/\/+$/, "");
+  if (chain.baseUrl) {
+    try {
+      return new URL(chain.baseUrl).origin;
+    } catch {
+      // baseUrl inválida: usa o fallback documentado
+    }
+  }
+  return FALLBACK_ORIGIN;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -157,7 +181,7 @@ export class MercadappAdapter extends BaseAdapter {
       );
     }
 
-    const origin = this.config.mercadappOrigin.replace(/\/+$/, "");
+    const origin = resolveMercadappOrigin(this.chain, this.config);
     this.client.headers.Origin = origin;
     this.client.headers.Referer = `${origin}/`;
 
@@ -169,6 +193,26 @@ export class MercadappAdapter extends BaseAdapter {
     }
     if (cached) TOKEN_CACHE.delete(key);
 
+    // Single-flight por client_id: no cold start, os 8 adapters Mercadapp em
+    // paralelo compartilham um único POST /oauth/token. Cada adapter aplica o
+    // token no próprio cliente e mantém o Origin/Referer da sua marca.
+    let pending = TOKEN_IN_FLIGHT.get(key);
+    if (!pending) {
+      pending = this.requestToken(clientId, key).finally(() => {
+        if (TOKEN_IN_FLIGHT.get(key) === pending) {
+          TOKEN_IN_FLIGHT.delete(key);
+        }
+      });
+      TOKEN_IN_FLIGHT.set(key, pending);
+    }
+    const record = await pending;
+    this.applyToken(record.token);
+  }
+
+  private async requestToken(
+    clientId: string,
+    key: string,
+  ): Promise<MercadappToken> {
     let payload: unknown;
     try {
       payload = await this.client.postJson(`${BASE_URL}${TOKEN_PATH}`, {
@@ -190,11 +234,12 @@ export class MercadappAdapter extends BaseAdapter {
 
     const expiresIn =
       positiveInt(record?.expires_in) ?? DEFAULT_TOKEN_TTL_SECONDS;
-    TOKEN_CACHE.set(key, {
+    const entry: MercadappToken = {
       token,
       expiresAt: Date.now() + Math.max(60, expiresIn - 60) * 1000,
-    });
-    this.applyToken(token);
+    };
+    TOKEN_CACHE.set(key, entry);
+    return entry;
   }
 
   private applyToken(token: string): void {

@@ -320,7 +320,12 @@ export function App({ initialRoute }: AppProps = {}) {
           searchError={searchError}
         />
       ) : route === "basket" ? (
-        <BasketPage chains={chains} />
+        <BasketPage
+          chains={chains}
+          reverseEnabled={reverseEnabled}
+          vipKeyConfigured={vipKeyConfigured}
+          mercappKeyConfigured={mercappKeyConfigured}
+        />
       ) : (
         <main>
           <section className="card search-card">

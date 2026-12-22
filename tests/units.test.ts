@@ -28,6 +28,12 @@ describe("parsePackage — tamanhos simples", () => {
     ["Ovos Dúzia", [12, "un"]],
     ["Ovos DZ", [12, "un"]],
     ["Meia dúzia de ovos", [6, "un"]],
+    ["Ovos 2 Dúzias", [24, "un"]],
+    ["Ovos 3 dz", [36, "un"]],
+    ["Ovos 1,5 dúzia", [18, "un"]],
+    ["Ovos 12", [12, "un"]],
+    ["Ovos 12 Unidades", [12, "un"]],
+    ["Ovos 12 graos", [null, null]],
     ["Pão Francês KG", [1, "kg"]],
     ["PAO COCO SL KG", [1, "kg"]],
   ])("%s", (text, expected) => {

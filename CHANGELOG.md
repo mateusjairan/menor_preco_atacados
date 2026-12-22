@@ -2,6 +2,15 @@
 
 ## Não lançado
 
+- Hardening da cesta após QA: deadline próprio `BASKET_TIMEOUT=25s` por rede,
+  páginas fixas em 1, fallback limitado a 2 termos extras, documentação do
+  custo de ~180–250 subrequests por invocação (Free 50 vs Paid 1000), cidade
+  validada/normalizada (máx. 80 caracteres; cache key com `normalizeName`),
+  rejeição de slugs desconhecidos/fora do escopo em `chains`, single-flight do
+  OAuth Mercadapp entre as 8 marcas, Origin/Referer derivado do `baseUrl` por
+  rede (com `MERCADAPP_ORIGIN` apenas como override), parser de ovos com
+  múltiplos de dúzia/dz e `Ovos 12`, hints de chaves ausentes em `/cesta` e
+  docs operacionais/deploy atualizados.
 - Amplia a cesta básica para embalagens equivalentes pelo preço por
   unidade-base (ex.: 5 × 1 kg para arroz 5 kg, 2 × 250 g para café 500 g,
   0,4 × 500 g para manteiga 200 g), com `packagesLabel`, `packagePrice`,

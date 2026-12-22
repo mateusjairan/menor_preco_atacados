@@ -28,13 +28,21 @@ GET https://merconnect.mercadapp.com.br/mapp/v3/markets/<marketId>/items/search?
   bundle do SPA da plataforma, mas **não é versionado**: configure
   `MERCADAPP_CLIENT_ID` em `.dev.vars` / secret do Worker. Sem a variável, as
   redes Mercadapp aparecem indisponíveis no seletor com motivo explícito.
-- **Origem:** `MERCADAPP_ORIGIN` (padrão `https://mercadinhossaoluiz.com.br`)
-  define os headers `Origin`/`Referer` usados no token e na busca.
-- **Token:** cacheado apenas em memória por isolate (`expires_in - 60s`), sem
-  persistência. `clearMercadappTokens()` existe para testes.
+- **Origem:** por padrão `Origin`/`Referer` são derivados do `baseUrl` de cada
+  rede (ex.: `https://comprasonline.superlagoa.com.br`,
+  `https://carnaubasupermercados.com.br`), como o front-end de cada marca.
+  `MERCADAPP_ORIGIN` é apenas um override opcional; se vazio, usa a origem da
+  rede (e `https://mercadinhossaoluiz.com.br` como fallback se não houver
+  `baseUrl` válido). Validado ao vivo: token e busca responderam 200 com o
+  origin de cada uma das 8 marcas.
+- **Token:** cacheado apenas em memória por isolate/client_id
+  (`expires_in - 60s`), sem persistência. O `POST /oauth/token` tem
+  single-flight por `client_id`: as 8 marcas em paralelo no cold start fazem
+  um único POST e cada adapter aplica o token no próprio cliente com seu
+  `Origin`/`Referer`. `clearMercadappTokens()` existe para testes.
 - **Paginação:** `page` começa em 1; o loop segue enquanto `has_next_page` for
-  `true`, respeitando `MAX_PAGES` / `maxPages` (o endpoint da cesta usa 1 por
-  padrão para limitar o custo).
+  `true`, respeitando `MAX_PAGES` / `maxPages` (o endpoint da cesta fixa 1
+  página por termo para limitar subrequests).
 - **Lojas:** o catálogo `mapp/v2/markets?brand_id=<id>` lista as lojas da
   marca. A loja de referência de cada rede fica fixa em `src/config.ts` para
   evitar uma chamada extra por busca.

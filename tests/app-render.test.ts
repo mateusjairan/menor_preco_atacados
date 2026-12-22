@@ -305,6 +305,36 @@ describe("renderização da SPA", () => {
     expect(html).toContain("Arroz");
   });
 
+  it("mostra na cesta os hints de chaves/redes desativadas", () => {
+    const noKeys = renderToStaticMarkup(
+      createElement(BasketPage, {
+        reverseEnabled: true,
+        vipKeyConfigured: false,
+        mercappKeyConfigured: false,
+      }),
+    );
+    expect(noKeys).toContain("Pinheiro, Diniz e Villefort");
+    expect(noKeys).toContain("redes Mercadapp");
+
+    const reverseOff = renderToStaticMarkup(
+      createElement(BasketPage, {
+        reverseEnabled: false,
+        vipKeyConfigured: false,
+        mercappKeyConfigured: false,
+      }),
+    );
+    expect(reverseOff).toContain("redes regionais estão desativadas");
+  });
+
+  it("copy do cabeçalho da cesta fala em quantidade-alvo/embalagens equivalentes", () => {
+    const html = renderToStaticMarkup(
+      createElement(App, { initialRoute: "basket" }),
+    );
+    expect(html).toContain("quantidade-alvo");
+    expect(html).toContain("embalagens equivalentes");
+    expect(html).not.toContain("no tamanho exato");
+  });
+
   it("renderiza a tabela com filtros estilo Excel", () => {
     const html = renderToStaticMarkup(
       createElement(ResultsDashboard, { data }),
